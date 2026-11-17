@@ -94,14 +94,34 @@ See the Debugging section in the Service Template README at
 https://github.com/OpenLMIS/openlmis-template-service/blob/master/README.md#debugging.
 
 ### Demo Data
-You can use a standard data set for demonstration purposes. To do so, first follow the Quick Start
-until step 3 is done: https://github.com/OpenLMIS/openlmis-fulfillment/blob/master/README.md#quickstart.
-Then, before `gradle bootRun`, use `gradle demoDataSeed`. This will generate a sql input file under
-`./demo-data` directory.
+Test data is included with this service as layers under `./src/main/resources/db/<layer>/`, with
+one CSV file per table named `<schema>.<table>.csv`. Each layer is loaded by the Spring Profile of
+the same name. Setting this profile may be done by setting the `spring.profiles.active` environment
+variable.
 
-To insert this data into the database, finish the Quick Start steps,
-and then outside of container's interactive shell, run:
-`docker exec -i openlmisfulfillment_db_1 psql -Upostgres open_lmis < demo-data/input.sql`
+| Profile | Contents |
+|---|---|
+| `base-data` | Setup that every layer needs. Loaded with every other data profile |
+| `demo-data` | Data for demos, manual QA and UAT |
+| `functional-test-data` | Fixed fixtures for automated tests. Cannot be combined with `demo-data` |
+| `edge-case-data` | Unusual but valid records for exploratory testing |
+| `performance-data` | Volume for performance tests |
+
+`base-data` is loaded first, then the other active layers in the order of the table. A layer only
+holds files for the tables it adds rows to. Rows of a layer may refer only to rows of their own
+layer or of `base-data`, here and in the referencedata service, whose layers the data of this
+service follows. Data is inserted into a freshly cleaned database, so a data profile must not be
+combined with `production`. Files of a layer must be for tables listed in
+`TestDataInitializer.TABLES`, in which the order of tables follows their foreign keys.
+`functional-test-data` and `edge-case-data` have no files yet. Each layer folder has a README
+describing its data.
+
+When building locally from the development environment, you may run:
+
+```shell
+$ export spring_profiles_active=demo-data
+$ gradle bootRun
+```
 
 ## Production by Spring Profile
 
