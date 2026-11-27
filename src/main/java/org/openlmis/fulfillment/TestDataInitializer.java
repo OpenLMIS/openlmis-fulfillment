@@ -16,103 +16,129 @@
 package org.openlmis.fulfillment;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import org.openlmis.fulfillment.Resource2Db;
 import org.slf4j.ext.XLogger;
 import org.slf4j.ext.XLoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.Environment;
 import org.springframework.core.io.Resource;
+import org.springframework.core.io.ResourceLoader;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+/**
+ * Loads layered test data into an empty database when a data profile is active.
+ *
+ * <p>Each data profile is a layer stored in {@code db/<layer>/}, with one CSV file per table
+ * named {@code <schema>.<table>.csv}. Every data profile implies {@code base-data}, which is
+ * loaded first. A layer only holds files for the tables it adds rows to, and its rows may refer
+ * only to rows of their own layer or of {@code base-data}.
+ */
 @Component
-@Profile("demo-data & !test-run")
+@Profile("(base-data | demo-data | functional-test-data | edge-case-data | performance-data)"
+    + " & !test-run")
 @Order(5)
 public class TestDataInitializer implements CommandLineRunner {
   private static final XLogger XLOGGER = XLoggerFactory.getXLogger(TestDataInitializer.class);
 
-  private static final String DEMO_DATA_PATH = "classpath:db/demo-data/";
-  private static final String FILE_EXTENSION = ".csv";
+  static final String BASE_DATA = "base-data";
+  static final String DEMO_DATA = "demo-data";
+  static final String FUNCTIONAL_TEST_DATA = "functional-test-data";
+  static final String EDGE_CASE_DATA = "edge-case-data";
+  static final String PERFORMANCE_DATA = "performance-data";
 
-  // table names
-  private static final String ORDERS = "orders";
-  private static final String ORDER_LINE_ITEMS = "order_line_items";
-  private static final String SHIPMENTS = "shipments";
-  private static final String SHIPMENT_LINE_ITEMS = "shipment_line_items";
-  private static final String PROOFS_OF_DELIVERY = "proofs_of_delivery";
-  private static final String PROOF_OF_DELIVERY_LINE_ITEMS = "proof_of_delivery_line_items";
-  private static final String STATUS_CHANGES = "status_changes";
-  private static final String TRANSFER_PROPERTIES = "transfer_properties";
+  /**
+   * All data layers, in load order.
+   */
+  static final List<String> LAYERS = Collections.unmodifiableList(Arrays.asList(
+      BASE_DATA, DEMO_DATA, FUNCTIONAL_TEST_DATA, EDGE_CASE_DATA, PERFORMANCE_DATA));
 
-  // database path
-  private static final String DB_SCHEMA = "fulfillment.";
-  static final String ORDERS_TABLE = DB_SCHEMA + ORDERS;
-  static final String ORDER_LINE_ITEMS_TABLE = DB_SCHEMA + ORDER_LINE_ITEMS;
-  static final String SHIPMENTS_TABLE = DB_SCHEMA + SHIPMENTS;
-  static final String SHIPMENT_LINE_ITEMS_TABLE = DB_SCHEMA + SHIPMENT_LINE_ITEMS;
-  static final String PROOFS_OF_DELIVERY_TABLE = DB_SCHEMA + PROOFS_OF_DELIVERY;
-  static final String PROOF_OF_DELIVERY_LINE_ITEMS_TABLE = DB_SCHEMA + PROOF_OF_DELIVERY_LINE_ITEMS;
-  static final String STATUS_CHANGES_TABLE = DB_SCHEMA + STATUS_CHANGES;
-  static final String TRANSFER_PROPERTIES_TABLE = DB_SCHEMA + TRANSFER_PROPERTIES;
+  /**
+   * All tables a layer may hold, in an order that satisfies the foreign keys between them.
+   */
+  static final List<String> TABLES = Collections.unmodifiableList(Arrays.asList(
+      "fulfillment.orders",
+      "fulfillment.order_line_items",
+      "fulfillment.shipments",
+      "fulfillment.shipment_line_items",
+      "fulfillment.proofs_of_delivery",
+      "fulfillment.proof_of_delivery_line_items",
+      "fulfillment.status_changes",
+      "fulfillment.transfer_properties"));
 
-  @Value(value = DEMO_DATA_PATH + ORDERS_TABLE + FILE_EXTENSION)
-  private Resource ordersResource;
-
-  @Value(value = DEMO_DATA_PATH + ORDER_LINE_ITEMS_TABLE + FILE_EXTENSION)
-  private Resource orderLineItemsResource;
-
-  @Value(value = DEMO_DATA_PATH + SHIPMENTS_TABLE + FILE_EXTENSION)
-  private Resource shipmentsResource;
-
-  @Value(value = DEMO_DATA_PATH + SHIPMENT_LINE_ITEMS_TABLE + FILE_EXTENSION)
-  private Resource shipmentLineItemsResource;
-
-  @Value(value = DEMO_DATA_PATH + PROOFS_OF_DELIVERY_TABLE + FILE_EXTENSION)
-  private Resource proofsOfDeliveryResource;
-
-  @Value(value = DEMO_DATA_PATH + PROOF_OF_DELIVERY_LINE_ITEMS_TABLE + FILE_EXTENSION)
-  private Resource proofOfDeliveryLineItemsResource;
-
-  @Value(value = DEMO_DATA_PATH + STATUS_CHANGES_TABLE + FILE_EXTENSION)
-  private Resource statusChangesResource;
-
-  @Value(value = DEMO_DATA_PATH + TRANSFER_PROPERTIES_TABLE + FILE_EXTENSION)
-  private Resource transferPropertiesResource;
-
-  private Resource2Db loader;
+  private final Resource2Db loader;
+  private final ResourceLoader resourceLoader;
+  private final Environment environment;
 
   @Autowired
-  public TestDataInitializer(JdbcTemplate template) {
-    this(new Resource2Db(template));
+  public TestDataInitializer(JdbcTemplate template, ResourceLoader resourceLoader,
+      Environment environment) {
+    this(new Resource2Db(template), resourceLoader, environment);
   }
 
-  TestDataInitializer(Resource2Db loader) {
+  TestDataInitializer(Resource2Db loader, ResourceLoader resourceLoader,
+      Environment environment) {
     this.loader = loader;
+    this.resourceLoader = resourceLoader;
+    this.environment = environment;
   }
 
   /**
-   * Initializes test data.
+   * Loads every table file of each active data layer.
    * @param args command line arguments
    */
   public void run(String... args) throws IOException {
     XLOGGER.entry();
 
-    loader.insertToDbFromCsv(ORDERS_TABLE, ordersResource);
-    loader.insertToDbFromCsv(ORDER_LINE_ITEMS_TABLE, orderLineItemsResource);
+    List<String> layers = resolveLayers(environment.getActiveProfiles());
+    XLOGGER.info("Loading data layers: " + layers);
 
-    loader.insertToDbFromCsv(SHIPMENTS_TABLE, shipmentsResource);
-    loader.insertToDbFromCsv(SHIPMENT_LINE_ITEMS_TABLE, shipmentLineItemsResource);
-
-    loader.insertToDbFromCsv(PROOFS_OF_DELIVERY_TABLE, proofsOfDeliveryResource);
-    loader.insertToDbFromCsv(PROOF_OF_DELIVERY_LINE_ITEMS_TABLE, proofOfDeliveryLineItemsResource);
-
-    loader.insertToDbFromCsv(STATUS_CHANGES_TABLE, statusChangesResource);
-
-    loader.insertToDbFromCsv(TRANSFER_PROPERTIES_TABLE, transferPropertiesResource);
+    for (String layer : layers) {
+      int loaded = 0;
+      for (String table : TABLES) {
+        Resource resource = resourceLoader.getResource(location(layer, table));
+        if (resource.exists()) {
+          loader.insertToDbFromCsv(table, resource);
+          loaded++;
+        }
+      }
+      XLOGGER.info("Data layer " + layer + ": loaded " + loaded + " table file(s)");
+    }
 
     XLOGGER.exit();
   }
 
+  /**
+   * Returns the data layers to load for the given active profiles, in load order. Any data
+   * profile implies {@code base-data}.
+   *
+   * @throws IllegalStateException when both demo-data and functional-test-data are active
+   */
+  static List<String> resolveLayers(String... activeProfiles) {
+    List<String> active = Arrays.asList(activeProfiles);
+
+    if (active.contains(DEMO_DATA) && active.contains(FUNCTIONAL_TEST_DATA)) {
+      throw new IllegalStateException("The " + DEMO_DATA + " and " + FUNCTIONAL_TEST_DATA
+          + " profiles cannot be active together; choose one of them");
+    }
+
+    List<String> layers = new ArrayList<>();
+    for (String layer : LAYERS) {
+      if (BASE_DATA.equals(layer) || active.contains(layer)) {
+        layers.add(layer);
+      }
+    }
+    return layers;
+  }
+
+  static String location(String layer, String table) {
+    return "classpath:db/" + layer + "/" + table + ".csv";
+  }
 }
