@@ -1,4 +1,4 @@
-9.4.3-SNAPSHOT (WIP)
+9.4.3-OLMIS-8457 (preview version for testing) / 2026-12-08
 ==================
 
 New functionality added in a backwards-compatible manner:
