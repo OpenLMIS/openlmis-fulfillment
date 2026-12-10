@@ -16,6 +16,7 @@
 package org.openlmis.fulfillment.repository.custom.impl;
 
 import static org.openlmis.fulfillment.domain.Order.ORDER_STATUS;
+import static org.openlmis.fulfillment.domain.Order.ORDER_TYPE;
 import static org.openlmis.fulfillment.domain.Order.PROCESSING_PERIOD_ID;
 import static org.openlmis.fulfillment.domain.Order.PROGRAM_ID;
 import static org.openlmis.fulfillment.domain.Order.REQUESTING_FACILITY_ID;
@@ -37,6 +38,7 @@ import javax.persistence.criteria.Path;
 import javax.persistence.criteria.Predicate;
 import javax.persistence.criteria.Root;
 import org.openlmis.fulfillment.domain.Order;
+import org.openlmis.fulfillment.domain.OrderType;
 import org.openlmis.fulfillment.repository.custom.OrderRepositoryCustom;
 import org.openlmis.fulfillment.service.OrderSearchParams;
 import org.openlmis.fulfillment.util.Pagination;
@@ -48,8 +50,6 @@ import org.springframework.data.domain.Sort;
 
 public class OrderRepositoryImpl implements OrderRepositoryCustom {
 
-  private static final String EXTERNAL_ID = "externalId";
-  
   @PersistenceContext
   private EntityManager entityManager;
 
@@ -199,11 +199,14 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
     predicate = isEqual(PROGRAM_ID, params.getProgramId(), root, predicate, builder);
     predicate = isOneOf(PROCESSING_PERIOD_ID, processingPeriodIds, root, predicate, builder);
     predicate = isOneOf(ORDER_STATUS, params.getStatusAsEnum(), root, predicate, builder);
+    predicate = isOneOf(ORDER_TYPE, params.getTypeAsEnum(), root, predicate, builder);
 
     if (params.getRequisitionless() != null) {
-      predicate = Boolean.TRUE.equals(params.getRequisitionless())
-          ? isNull(EXTERNAL_ID, root, predicate, builder)
-          : isNotNull(EXTERNAL_ID, root, predicate, builder);
+      // transfers have no externalId either, so match on the type rather than on externalId
+      OrderType type = Boolean.TRUE.equals(params.getRequisitionless())
+          ? OrderType.REQUISITION_LESS
+          : OrderType.REQUISITION;
+      predicate = isEqual(ORDER_TYPE, type, root, predicate, builder);
     }
 
     query.where(predicate);
@@ -234,16 +237,6 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
     return value != null
         ? builder.and(predicate, builder.equal(root.get(field), value))
         : predicate;
-  }
-
-  private Predicate isNull(String field, Root<Order> root, Predicate predicate,
-                           CriteriaBuilder builder) {
-    return builder.and(predicate, builder.isNull(root.get(field)));
-  }
-
-  private Predicate isNotNull(String field, Root<Order> root, Predicate predicate,
-                              CriteriaBuilder builder) {
-    return builder.and(predicate, builder.isNotNull(root.get(field)));
   }
 
   private <T> CriteriaQuery<T> addSortProperties(CriteriaQuery<T> query,
