@@ -24,6 +24,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.openlmis.fulfillment.i18n.MessageKeys.PERMISSION_MISSING;
@@ -331,6 +332,45 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   }
 
   @Test
+  public void shouldCheckRightAndPairOnSavedTransferRequestWhenUpdating() {
+    givenBodyWithOtherFacilities();
+    given(orderService.updateOrder(eq(transferRequest.getId()), any(OrderDto.class),
+        eq(user.getId()))).willReturn(transferRequest);
+
+    restAssured.given()
+        .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
+        .contentType(APPLICATION_JSON_VALUE)
+        .pathParam(ID, transferRequest.getId())
+        .body(transferRequestDto)
+        .when()
+        .put(REQUEST_URL)
+        .then()
+        .statusCode(200);
+
+    verifyCheckedOnSavedTransferRequest();
+    assertThat(RAML_ASSERT_MESSAGE, restAssured.getLastReport(), RamlMatchers.hasNoViolations());
+  }
+
+  @Test
+  public void shouldRejectTransferRequestUpdateWhenUserHasNoRight() {
+    doThrow(new MissingPermissionException(ORDER_CREATE))
+        .when(permissionService).canCreateTransferRequest(requesting.getId());
+
+    restAssured.given()
+        .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
+        .contentType(APPLICATION_JSON_VALUE)
+        .pathParam(ID, transferRequest.getId())
+        .body(transferRequestDto)
+        .when()
+        .put(REQUEST_URL)
+        .then()
+        .statusCode(403);
+
+    verify(orderService, never()).updateOrder(any(), any(), any());
+    assertThat(RAML_ASSERT_MESSAGE, restAssured.getLastReport(), RamlMatchers.hasNoViolations());
+  }
+
+  @Test
   public void shouldNotUpdateOrderThatIsNotTransferRequest() {
     transferRequest.setType(OrderType.REQUISITION_LESS);
 
@@ -414,6 +454,48 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   }
 
   @Test
+  public void shouldCheckRightAndPairOnSavedTransferRequestWhenSending() {
+    givenBodyWithOtherFacilities();
+    transferRequestDto.setOrderLineItems(Collections.singletonList(lineItem(10L)));
+    given(orderService.updateOrder(eq(transferRequest.getId()), any(OrderDto.class),
+        eq(user.getId()))).willReturn(transferRequest);
+
+    restAssured.given()
+        .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
+        .contentType(APPLICATION_JSON_VALUE)
+        .pathParam(ID, transferRequest.getId())
+        .body(transferRequestDto)
+        .when()
+        .put(SEND_URL)
+        .then()
+        .statusCode(200);
+
+    verifyCheckedOnSavedTransferRequest();
+    assertThat(RAML_ASSERT_MESSAGE, restAssured.getLastReport(), RamlMatchers.hasNoViolations());
+  }
+
+  @Test
+  public void shouldRejectTransferRequestSendWhenUserHasNoRight() {
+    transferRequestDto.setOrderLineItems(Collections.singletonList(lineItem(10L)));
+    doThrow(new MissingPermissionException(ORDER_CREATE))
+        .when(permissionService).canCreateTransferRequest(requesting.getId());
+
+    restAssured.given()
+        .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
+        .contentType(APPLICATION_JSON_VALUE)
+        .pathParam(ID, transferRequest.getId())
+        .body(transferRequestDto)
+        .when()
+        .put(SEND_URL)
+        .then()
+        .statusCode(403);
+
+    verify(orderService, never()).updateOrder(any(), any(), any());
+    verify(orderRepository, never()).save(any(Order.class));
+    assertThat(RAML_ASSERT_MESSAGE, restAssured.getLastReport(), RamlMatchers.hasNoViolations());
+  }
+
+  @Test
   public void shouldNotSendTransferRequestWhenPairIsNoLongerValid() {
     given(transferPartnerService
         .isValidPair(supplying.getId(), requesting.getId(), program.getId()))
@@ -489,6 +571,24 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
         .statusCode(200);
 
     assertThat(RAML_ASSERT_MESSAGE, restAssured.getLastReport(), RamlMatchers.hasNoViolations());
+  }
+
+  // the body names other facilities; the checks must still use the saved transfer request
+  private void givenBodyWithOtherFacilities() {
+    FacilityDto other = new FacilityDataBuilder().withName("Other")
+        .withSupportedPrograms(Collections.singletonList(program)).build();
+    transferRequestDto.setRequestingFacility(other);
+    transferRequestDto.setFacility(other);
+    transferRequestDto.setReceivingFacility(other);
+    transferRequestDto.setSupplyingFacility(requesting);
+  }
+
+  private void verifyCheckedOnSavedTransferRequest() {
+    verify(permissionService).canCreateTransferRequest(requesting.getId());
+    verify(permissionService, times(1)).canCreateTransferRequest(any());
+    verify(transferPartnerService)
+        .isValidPair(supplying.getId(), requesting.getId(), program.getId());
+    verify(transferPartnerService, times(1)).isValidPair(any(), any(), any());
   }
 
   private OrderLineItemDto lineItem(Long orderedQuantity) {

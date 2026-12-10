@@ -125,7 +125,6 @@ public class TransferController extends BaseController {
     permissionService.canCreateTransferRequest(requestingFacilityId);
     validatePair(supplyingFacilityId, requestingFacilityId, programId);
 
-    // a transfer request is always for, and received by, the requesting facility
     orderDto.setFacility(orderDto.getRequestingFacility());
     orderDto.setReceivingFacility(orderDto.getRequestingFacility());
     orderDto.setId(null);

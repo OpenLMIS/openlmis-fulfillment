@@ -327,8 +327,8 @@ resourceTypes:
         requisitionless:
           displayName: requisitionless
           description: >
-            true returns orders without an externalId (requisition-less orders and transfers),
-            false returns orders created from requisitions.
+            true returns requisition-less orders (type REQUISITION_LESS), false returns orders
+            created from requisitions (type REQUISITION). Transfers match neither.
           type: boolean
           required: false
           repeat: false

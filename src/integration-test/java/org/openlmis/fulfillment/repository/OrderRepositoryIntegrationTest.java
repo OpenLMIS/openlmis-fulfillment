@@ -229,11 +229,15 @@ public class OrderRepositoryIntegrationTest extends BaseCrudRepositoryIntegratio
     assertSearchOrders(orderRepository.searchOrders(params, null, pageable),
         requisitionOrder, requisitionLessOrder);
 
-    // requisitionless keeps its externalId meaning: transfers count as requisition-less
+    // transfers have no externalId, but they are not requisition-less orders
     params.setType(null);
     params.setRequisitionless(true);
     assertSearchOrders(orderRepository.searchOrders(params, null, pageable),
-        requisitionLessOrder, transferRequest);
+        requisitionLessOrder);
+
+    params.setRequisitionless(false);
+    assertSearchOrders(orderRepository.searchOrders(params, null, pageable),
+        requisitionOrder);
   }
 
   @Test
@@ -558,6 +562,7 @@ public class OrderRepositoryIntegrationTest extends BaseCrudRepositoryIntegratio
   private Order generateRequisitionlessOrder() {
     Order order = generateInstance(OrderStatus.SHIPPED);
     order.setExternalId(null);
+    order.setType(OrderType.REQUISITION_LESS);
     return order;
   }
 
