@@ -160,7 +160,7 @@ public class ProofOfDeliveryController extends BaseController {
       @RequestParam(required = false) UUID shipmentId,
       @RequestParam(required = false) Set<String> type,
       Pageable pageable) {
-    XLOGGER.entry(shipmentId, pageable);
+    XLOGGER.entry(orderId, shipmentId, type, pageable);
     Profiler profiler = new Profiler("GET_PODS");
     profiler.setLogger(XLOGGER);
 

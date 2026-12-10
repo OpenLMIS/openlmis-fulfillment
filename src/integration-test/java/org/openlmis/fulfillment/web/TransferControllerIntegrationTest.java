@@ -27,10 +27,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.openlmis.fulfillment.i18n.MessageKeys.PERMISSION_MISSING;
+import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_DUPLICATE_LINE_ITEM;
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_INVALID_PAIR;
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_INVALID_QUANTITY;
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_NOTHING_TO_SEND;
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_NOT_TRANSFER_REQUEST;
+import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_ORDERABLE_NOT_FOUND;
+import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_QUANTITY_TOO_LARGE;
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_REQUIRED_FIELD;
 import static org.openlmis.fulfillment.service.PermissionService.ORDER_CREATE;
 import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_EDIT;
@@ -42,7 +45,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
@@ -50,12 +55,14 @@ import org.openlmis.fulfillment.OrderDataBuilder;
 import org.openlmis.fulfillment.domain.Order;
 import org.openlmis.fulfillment.domain.OrderStatus;
 import org.openlmis.fulfillment.domain.OrderType;
+import org.openlmis.fulfillment.domain.VersionEntityReference;
 import org.openlmis.fulfillment.repository.OrderRepository;
 import org.openlmis.fulfillment.service.ExternalApiException;
 import org.openlmis.fulfillment.service.OrderService;
 import org.openlmis.fulfillment.service.PermissionService;
 import org.openlmis.fulfillment.service.referencedata.FacilityDto;
 import org.openlmis.fulfillment.service.referencedata.FacilityReferenceDataService;
+import org.openlmis.fulfillment.service.referencedata.OrderableReferenceDataService;
 import org.openlmis.fulfillment.service.referencedata.ProgramDto;
 import org.openlmis.fulfillment.service.referencedata.ProgramReferenceDataService;
 import org.openlmis.fulfillment.service.referencedata.UserDto;
@@ -113,6 +120,9 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   @MockBean
   private ProgramReferenceDataService programService;
 
+  @MockBean
+  private OrderableReferenceDataService orderableService;
+
   private final UserDto user = new UserDataBuilder().withId(INITIAL_USER_ID).build();
 
   private FacilityDto requesting;
@@ -135,6 +145,17 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
     when(facilityService.findOne(supplying.getId())).thenReturn(supplying);
     when(facilityService.findByIds(anySet())).thenReturn(Arrays.asList(requesting, supplying));
     when(programService.findOne(program.getId())).thenReturn(program);
+    // every requested orderable exists, with 10 doses per pack
+    when(orderableService.findByIdentities(anySet())).thenAnswer(invocation -> {
+      Set<VersionEntityReference> identities = invocation.getArgument(0);
+      return identities.stream()
+          .map(identity -> new OrderableDataBuilder()
+              .withId(identity.getId())
+              .withVersionNumber(identity.getVersionNumber())
+              .withNetContent(10)
+              .build())
+          .collect(Collectors.toList());
+    });
 
     transferRequest = new OrderDataBuilder()
         .withType(OrderType.TRANSFER_REQUEST)
@@ -508,19 +529,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
 
   @Test
   public void shouldSendTransfer() {
-    // the order is pushed from the supplying facility to the requesting (receiving) one
-    Order pushed = new OrderDataBuilder()
-        .withType(OrderType.TRANSFER_PUSH)
-        .withExternalId(null)
-        .withStatus(OrderStatus.SHIPPED)
-        .withProcessingPeriodId(null)
-        .withProgramId(program.getId())
-        .withSupplyingFacilityId(supplying.getId())
-        .withFacilityId(requesting.getId())
-        .withRequestingFacilityId(requesting.getId())
-        .withReceivingFacilityId(requesting.getId())
-        .withoutLineItems()
-        .build();
+    Order pushed = pushedOrder();
     TransferSendDto transfer = transferSend(5L);
     given(transferSendService.send(any(TransferSendDto.class), eq(user.getId())))
         .willReturn(pushed);
@@ -670,6 +679,75 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   }
 
   @Test
+  public void shouldSendTransferWithSameOrderableInDifferentLots() {
+    TransferSendDto transfer = transferSend(5L);
+    TransferSendDto.LineItem first = transfer.getLineItems().get(0);
+    transfer.getLineItems().add(
+        new TransferSendDto.LineItem(first.getOrderable(), UUID.randomUUID(), 3L));
+    given(transferSendService.send(any(TransferSendDto.class), eq(user.getId())))
+        .willReturn(pushedOrder());
+
+    postTransferSend(transfer, 201);
+
+    verify(transferSendService).send(any(TransferSendDto.class), eq(user.getId()));
+  }
+
+  @Test
+  public void shouldNotSendTransferWithDuplicateOrderableAndLot() {
+    TransferSendDto transfer = transferSend(5L);
+    TransferSendDto.LineItem first = transfer.getLineItems().get(0);
+    transfer.getLineItems().add(
+        new TransferSendDto.LineItem(first.getOrderable(), first.getLotId(), 3L));
+
+    String messageKey = postTransferSend(transfer, 400);
+
+    assertThat(messageKey, is(TRANSFER_DUPLICATE_LINE_ITEM));
+    verify(transferSendService, never()).send(any(), any());
+  }
+
+  @Test
+  public void shouldNotSendTransferWithDuplicateOrderableWithoutLot() {
+    TransferSendDto transfer = transferSend(5L);
+    TransferSendDto.LineItem first = transfer.getLineItems().get(0);
+    first.setLotId(null);
+    transfer.getLineItems().add(new TransferSendDto.LineItem(first.getOrderable(), null, 3L));
+
+    String messageKey = postTransferSend(transfer, 400);
+
+    assertThat(messageKey, is(TRANSFER_DUPLICATE_LINE_ITEM));
+    verify(transferSendService, never()).send(any(), any());
+  }
+
+  @Test
+  public void shouldNotSendTransferWhenOrderableIsNotFound() {
+    when(orderableService.findByIdentities(anySet())).thenReturn(Collections.emptyList());
+
+    String messageKey = postTransferSend(transferSend(5L), 400);
+
+    assertThat(messageKey, is(TRANSFER_ORDERABLE_NOT_FOUND));
+    verify(transferSendService, never()).send(any(), any());
+  }
+
+  @Test
+  public void shouldNotSendTransferWhenQuantityInDosesExceedsInteger() {
+    // 10 doses per pack, so this is just over Integer.MAX_VALUE doses
+    String messageKey = postTransferSend(transferSend(Integer.MAX_VALUE / 10L + 1), 400);
+
+    assertThat(messageKey, is(TRANSFER_QUANTITY_TOO_LARGE));
+    verify(transferSendService, never()).send(any(), any());
+  }
+
+  @Test
+  public void shouldSendTransferWithLargestQuantityInDosesThatFitsInteger() {
+    given(transferSendService.send(any(TransferSendDto.class), eq(user.getId())))
+        .willReturn(pushedOrder());
+
+    postTransferSend(transferSend(Integer.MAX_VALUE / 10L), 201);
+
+    verify(transferSendService).send(any(TransferSendDto.class), eq(user.getId()));
+  }
+
+  @Test
   public void shouldReturnStockManagementErrorWhenStockEventIsRejected() {
     LocalizedMessageDto stockError = new LocalizedMessageDto();
     stockError.setMessageKey("stockmanagement.error.event.debit.quantity.exceed.soh");
@@ -703,6 +781,21 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
           RamlMatchers.hasNoViolations());
     }
     return messageKey;
+  }
+
+  private Order pushedOrder() {
+    return new OrderDataBuilder()
+        .withType(OrderType.TRANSFER_PUSH)
+        .withExternalId(null)
+        .withStatus(OrderStatus.SHIPPED)
+        .withProcessingPeriodId(null)
+        .withProgramId(program.getId())
+        .withSupplyingFacilityId(supplying.getId())
+        .withFacilityId(requesting.getId())
+        .withRequestingFacilityId(requesting.getId())
+        .withReceivingFacilityId(requesting.getId())
+        .withoutLineItems()
+        .build();
   }
 
   private TransferSendDto transferSend(Long quantity) {

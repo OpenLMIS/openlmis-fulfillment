@@ -41,7 +41,8 @@
                 "type": "integer",
                 "title": "versionNumber"
               }
-            }
+            },
+            "required": ["id", "versionNumber"]
           },
           "lotId": {
             "type": ["string", "null"],
@@ -52,7 +53,8 @@
             "title": "quantity",
             "description": "Quantity in packs, greater than zero"
           }
-        }
+        },
+        "required": ["orderable", "quantity"]
       }
     },
     "shippedBy": {
@@ -70,5 +72,6 @@
         }
       }
     }
-  }
+  },
+  "required": ["programId", "supplyingFacilityId", "receivingFacilityId", "lineItems"]
 }
