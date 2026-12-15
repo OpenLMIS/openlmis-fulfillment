@@ -738,6 +738,25 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   }
 
   @Test
+  public void shouldNotSendTransferWhenQuantityExceedsIntegerAndNetContentIsZero() {
+    when(orderableService.findByIdentities(anySet())).thenAnswer(invocation -> {
+      Set<VersionEntityReference> identities = invocation.getArgument(0);
+      return identities.stream()
+          .map(identity -> new OrderableDataBuilder()
+              .withId(identity.getId())
+              .withVersionNumber(identity.getVersionNumber())
+              .withNetContent(0)
+              .build())
+          .collect(Collectors.toList());
+    });
+
+    String messageKey = postTransferSend(transferSend(Integer.MAX_VALUE + 1L), 400);
+
+    assertThat(messageKey, is(TRANSFER_QUANTITY_TOO_LARGE));
+    verify(transferSendService, never()).send(any(), any());
+  }
+
+  @Test
   public void shouldSendTransferWithLargestQuantityInDosesThatFitsInteger() {
     given(transferSendService.send(any(TransferSendDto.class), eq(user.getId())))
         .willReturn(pushedOrder());

@@ -290,8 +290,8 @@ public class TransferController extends BaseController {
         throw new ValidationException(TRANSFER_ORDERABLE_NOT_FOUND,
             identity.getId().toString(), identity.getVersionNumber().toString());
       }
-      if (orderable.getNetContent() > 0
-          && lineItem.getQuantity() > Integer.MAX_VALUE / orderable.getNetContent()) {
+      // packs and doses are both sent to stock management as int; netContent 0 is allowed
+      if (lineItem.getQuantity() > Integer.MAX_VALUE / Math.max(orderable.getNetContent(), 1L)) {
         throw new ValidationException(TRANSFER_QUANTITY_TOO_LARGE,
             identity.getId().toString(), lineItem.getQuantity().toString());
       }
