@@ -353,10 +353,11 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
 
   @Test
   public void shouldRejectTransferRequestUpdateWhenUserHasNoRight() {
+    givenBodyWithOtherFacilities();
     doThrow(new MissingPermissionException(ORDER_CREATE))
         .when(permissionService).canCreateTransferRequest(requesting.getId());
 
-    restAssured.given()
+    String messageKey = restAssured.given()
         .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
         .contentType(APPLICATION_JSON_VALUE)
         .pathParam(ID, transferRequest.getId())
@@ -364,8 +365,11 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
         .when()
         .put(REQUEST_URL)
         .then()
-        .statusCode(403);
+        .statusCode(403)
+        .extract().path(MESSAGE_KEY);
 
+    assertThat(messageKey, is(equalTo(PERMISSION_MISSING)));
+    verify(transferPartnerService, never()).isValidPair(any(), any(), any());
     verify(orderService, never()).updateOrder(any(), any(), any());
     assertThat(RAML_ASSERT_MESSAGE, restAssured.getLastReport(), RamlMatchers.hasNoViolations());
   }
@@ -477,10 +481,11 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   @Test
   public void shouldRejectTransferRequestSendWhenUserHasNoRight() {
     transferRequestDto.setOrderLineItems(Collections.singletonList(lineItem(10L)));
+    givenBodyWithOtherFacilities();
     doThrow(new MissingPermissionException(ORDER_CREATE))
         .when(permissionService).canCreateTransferRequest(requesting.getId());
 
-    restAssured.given()
+    String messageKey = restAssured.given()
         .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
         .contentType(APPLICATION_JSON_VALUE)
         .pathParam(ID, transferRequest.getId())
@@ -488,8 +493,11 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
         .when()
         .put(SEND_URL)
         .then()
-        .statusCode(403);
+        .statusCode(403)
+        .extract().path(MESSAGE_KEY);
 
+    assertThat(messageKey, is(equalTo(PERMISSION_MISSING)));
+    verify(transferPartnerService, never()).isValidPair(any(), any(), any());
     verify(orderService, never()).updateOrder(any(), any(), any());
     verify(orderRepository, never()).save(any(Order.class));
     assertThat(RAML_ASSERT_MESSAGE, restAssured.getLastReport(), RamlMatchers.hasNoViolations());
