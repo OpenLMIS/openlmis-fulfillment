@@ -33,6 +33,10 @@ import static org.openlmis.fulfillment.service.PermissionService.PODS_MANAGE;
 import static org.openlmis.fulfillment.service.PermissionService.PODS_VIEW;
 import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_EDIT;
 import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_VIEW;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_RECEIVE;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_REQUEST;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_SEND;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_VIEW;
 
 import java.util.HashMap;
 import java.util.List;
@@ -62,6 +66,7 @@ import org.openlmis.fulfillment.extension.point.OrderNumberGenerator;
 import org.openlmis.fulfillment.repository.OrderNumberConfigurationRepository;
 import org.openlmis.fulfillment.repository.OrderRepository;
 import org.openlmis.fulfillment.repository.TransferPropertiesRepository;
+import org.openlmis.fulfillment.repository.custom.PermittedFacilities;
 import org.openlmis.fulfillment.service.referencedata.FacilityReferenceDataService;
 import org.openlmis.fulfillment.service.referencedata.OrderableDto;
 import org.openlmis.fulfillment.service.referencedata.OrderableReferenceDataService;
@@ -313,10 +318,7 @@ public class OrderService {
       PermissionStrings.Handler handler = permissionService.getPermissionStrings(user.getId());
 
       return orderRepository.searchOrders(
-          params, processingPeriodIds, pageable,
-          handler.getFacilityIds(ORDERS_EDIT, ORDERS_VIEW, SHIPMENTS_EDIT, SHIPMENTS_VIEW),
-          handler.getFacilityIds(PODS_MANAGE, PODS_VIEW)
-      );
+          params, processingPeriodIds, pageable, getPermittedFacilities(handler));
 
     } else {
       return orderRepository.searchOrders(params, processingPeriodIds, pageable);
@@ -337,15 +339,21 @@ public class OrderService {
 
     params.setStatus(Sets.asSet(FULFILLING.name(), ORDERED.name()));
     ordersData.setOrdersToBeExecuted(orderRepository.countOrders(params, null,
-        handler.getFacilityIds(ORDERS_EDIT, ORDERS_VIEW, SHIPMENTS_EDIT, SHIPMENTS_VIEW),
-        handler.getFacilityIds(PODS_MANAGE, PODS_VIEW)));
+        getPermittedFacilities(handler)));
 
     params.setStatus(Sets.asSet(READY_TO_PACK.name(), SHIPPED.name(), IN_ROUTE.name()));
     ordersData.setOrdersToBeReceived(orderRepository.countOrders(params, null,
-        handler.getFacilityIds(ORDERS_EDIT, ORDERS_VIEW, SHIPMENTS_EDIT, SHIPMENTS_VIEW),
-        handler.getFacilityIds(PODS_MANAGE, PODS_VIEW)));
+        getPermittedFacilities(handler)));
 
     return ordersData;
+  }
+
+  private PermittedFacilities getPermittedFacilities(PermissionStrings.Handler handler) {
+    return new PermittedFacilities(
+        handler.getFacilityIds(ORDERS_EDIT, ORDERS_VIEW, SHIPMENTS_EDIT, SHIPMENTS_VIEW),
+        handler.getFacilityIds(PODS_MANAGE, PODS_VIEW),
+        handler.getFacilityIds(TRANSFERS_VIEW, TRANSFERS_SEND),
+        handler.getFacilityIds(TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE));
   }
 
   /**
