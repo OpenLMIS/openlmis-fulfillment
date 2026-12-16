@@ -18,6 +18,8 @@ package org.openlmis.fulfillment.domain;
 import static org.openlmis.fulfillment.i18n.MessageKeys.ORDER_INVALID_TYPE;
 
 import java.util.Collection;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -37,6 +39,10 @@ public enum OrderType {
   TRANSFER_REQUEST,
   /** A facility pushes stock to a transfer partner without a prior request. */
   TRANSFER_PUSH;
+
+  /** The types of stock transfers between facilities, checked against the transfer rights. */
+  public static final Set<OrderType> TRANSFER_TYPES =
+      Collections.unmodifiableSet(EnumSet.of(TRANSFER_REQUEST, TRANSFER_PUSH));
 
   /**
    * Converts each of the given names to an order type, ignoring case and blank values. Used by

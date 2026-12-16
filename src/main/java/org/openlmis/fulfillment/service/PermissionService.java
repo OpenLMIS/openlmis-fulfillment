@@ -57,6 +57,10 @@ public class PermissionService {
   public static final String ORDER_CREATE = "ORDER_CREATE";
   public static final String SHIPMENTS_VIEW = "SHIPMENTS_VIEW";
   public static final String SHIPMENTS_EDIT = "SHIPMENTS_EDIT";
+  public static final String TRANSFERS_VIEW = "TRANSFERS_VIEW";
+  public static final String TRANSFERS_REQUEST = "TRANSFERS_REQUEST";
+  public static final String TRANSFERS_SEND = "TRANSFERS_SEND";
+  public static final String TRANSFERS_RECEIVE = "TRANSFERS_RECEIVE";
   static final String SYSTEM_SETTINGS_MANAGE = "SYSTEM_SETTINGS_MANAGE";
 
   @Autowired
