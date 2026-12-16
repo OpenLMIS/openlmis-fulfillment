@@ -513,6 +513,15 @@ public class PermissionServiceTest {
   }
 
   @Test
+  public void cannotDeleteOrdersWhenAnyFacilityIsNotPermitted() {
+    Order other = new OrderDataBuilder().build();
+    mockHasRight(ORDERS_DELETE, null, null, order.getReceivingFacilityId());
+    expectException(ORDER_CREATE, ORDERS_DELETE);
+
+    permissionService.canDeleteOrders(Arrays.asList(order, other));
+  }
+
+  @Test
   public void cannotDeleteOrdersWhenAnyOrderIsNotPermitted() {
     mockHasRight(ORDERS_DELETE, null, null, order.getReceivingFacilityId());
     expectException(TRANSFERS_REQUEST);
@@ -625,6 +634,38 @@ public class PermissionServiceTest {
     expectException(TRANSFERS_RECEIVE);
 
     permissionService.canManagePod(transferPod);
+  }
+
+  @Test
+  public void cannotCancelOrderWithTransfersSend() {
+    mockTransferRights(order.getSupplyingFacilityId());
+    expectException(ORDERS_EDIT);
+
+    permissionService.canCancelOrder(order);
+  }
+
+  @Test
+  public void cannotViewPodWithTransferRights() {
+    mockTransferRights(pod.getReceivingFacilityId(), pod.getSupplyingFacilityId());
+    expectException(PODS_MANAGE, PODS_VIEW, SHIPMENTS_EDIT);
+
+    permissionService.canViewPod(pod);
+  }
+
+  @Test
+  public void cannotViewShipmentWithTransferRights() {
+    mockTransferRights(order.getSupplyingFacilityId(), order.getRequestingFacilityId());
+    expectException(SHIPMENTS_VIEW, SHIPMENTS_EDIT);
+
+    permissionService.canViewShipment(shipment);
+  }
+
+  @Test
+  public void cannotViewShipmentDraftWithTransferRights() {
+    mockTransferRights(order.getSupplyingFacilityId(), order.getRequestingFacilityId());
+    expectException(SHIPMENTS_VIEW, SHIPMENTS_EDIT);
+
+    permissionService.canViewShipmentDraft(new ShipmentDraftDataBuilder().withOrder(order).build());
   }
 
   @Test
@@ -781,6 +822,15 @@ public class PermissionServiceTest {
     expectException(SHIPMENTS_VIEW, SHIPMENTS_EDIT);
 
     permissionService.canViewShipment(shipment);
+  }
+
+  private void mockTransferRights(UUID... facilities) {
+    for (UUID facility : facilities) {
+      for (String right : Arrays.asList(
+          TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_SEND, TRANSFERS_RECEIVE)) {
+        mockHasRight(right, null, null, facility);
+      }
+    }
   }
 
   private void mockHasRight(String rightName, UUID facility, UUID program,
