@@ -267,7 +267,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
     assertThat(type, is(OrderType.TRANSFER_REQUEST.name()));
     assertThat(RAML_ASSERT_MESSAGE, restAssured.getLastReport(), RamlMatchers.hasNoViolations());
 
-    verify(permissionService).canCreateTransferRequest(requesting.getId());
+    verify(permissionService).canRequestTransfer(requesting.getId());
     verify(transferPartnerService)
         .isValidPair(supplying.getId(), requesting.getId(), program.getId());
 
@@ -326,7 +326,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   @Test
   public void shouldRejectTransferRequestWhenUserHasNoRight() {
     doThrow(new MissingPermissionException(ORDER_CREATE))
-        .when(permissionService).canCreateTransferRequest(requesting.getId());
+        .when(permissionService).canRequestTransfer(requesting.getId());
 
     restAssured.given()
         .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
@@ -357,7 +357,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
         .then()
         .statusCode(200);
 
-    verify(permissionService).canCreateTransferRequest(requesting.getId());
+    verify(permissionService).canRequestTransfer(requesting.getId());
     verify(transferPartnerService)
         .isValidPair(supplying.getId(), requesting.getId(), program.getId());
     verify(orderService)
@@ -389,7 +389,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   public void shouldRejectTransferRequestUpdateWhenUserHasNoRight() {
     givenBodyWithOtherFacilities();
     doThrow(new MissingPermissionException(ORDER_CREATE))
-        .when(permissionService).canCreateTransferRequest(requesting.getId());
+        .when(permissionService).canRequestTransfer(requesting.getId());
 
     String messageKey = restAssured.given()
         .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
@@ -517,7 +517,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
     transferRequestDto.setOrderLineItems(Collections.singletonList(lineItem(10L)));
     givenBodyWithOtherFacilities();
     doThrow(new MissingPermissionException(ORDER_CREATE))
-        .when(permissionService).canCreateTransferRequest(requesting.getId());
+        .when(permissionService).canRequestTransfer(requesting.getId());
 
     String messageKey = restAssured.given()
         .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
@@ -925,8 +925,8 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   }
 
   private void verifyCheckedOnSavedTransferRequest() {
-    verify(permissionService).canCreateTransferRequest(requesting.getId());
-    verify(permissionService, times(1)).canCreateTransferRequest(any());
+    verify(permissionService).canRequestTransfer(requesting.getId());
+    verify(permissionService, times(1)).canRequestTransfer(any());
     verify(transferPartnerService)
         .isValidPair(supplying.getId(), requesting.getId(), program.getId());
     verify(transferPartnerService, times(1)).isValidPair(any(), any(), any());

@@ -146,7 +146,7 @@ public class TransferController extends BaseController {
     UUID supplyingFacilityId = requireId(orderDto.getSupplyingFacility(), "supplyingFacility");
     UUID programId = requireId(orderDto.getProgram(), "program");
 
-    permissionService.canCreateTransferRequest(requestingFacilityId);
+    permissionService.canRequestTransfer(requestingFacilityId);
     validatePair(supplyingFacilityId, requestingFacilityId, programId);
 
     orderDto.setFacility(orderDto.getRequestingFacility());
@@ -305,7 +305,7 @@ public class TransferController extends BaseController {
       throw new ValidationException(TRANSFER_NOT_TRANSFER_REQUEST, orderId.toString());
     }
 
-    permissionService.canCreateTransferRequest(existing.getRequestingFacilityId());
+    permissionService.canRequestTransfer(existing.getRequestingFacilityId());
     validatePair(existing.getSupplyingFacilityId(), existing.getRequestingFacilityId(),
         existing.getProgramId());
 

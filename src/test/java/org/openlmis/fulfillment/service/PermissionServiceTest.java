@@ -34,10 +34,15 @@ import static org.openlmis.fulfillment.service.PermissionService.PODS_VIEW;
 import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_EDIT;
 import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_VIEW;
 import static org.openlmis.fulfillment.service.PermissionService.SYSTEM_SETTINGS_MANAGE;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_RECEIVE;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_REQUEST;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_SEND;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_VIEW;
 import static org.openlmis.fulfillment.testutils.OAuth2AuthenticationDataBuilder.API_KEY_PREFIX;
 import static org.openlmis.fulfillment.testutils.OAuth2AuthenticationDataBuilder.SERVICE_CLIENT_ID;
 
 import com.google.common.collect.ImmutableMap;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -51,10 +56,13 @@ import org.junit.runner.RunWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.runners.MockitoJUnitRunner;
+import org.openlmis.fulfillment.OrderDataBuilder;
 import org.openlmis.fulfillment.ProofOfDeliveryDataBuilder;
 import org.openlmis.fulfillment.domain.Order;
+import org.openlmis.fulfillment.domain.OrderType;
 import org.openlmis.fulfillment.domain.ProofOfDelivery;
 import org.openlmis.fulfillment.domain.Shipment;
+import org.openlmis.fulfillment.domain.ShipmentDraft;
 import org.openlmis.fulfillment.repository.OrderRepository;
 import org.openlmis.fulfillment.service.referencedata.RightDto;
 import org.openlmis.fulfillment.service.referencedata.UserDto;
@@ -62,6 +70,8 @@ import org.openlmis.fulfillment.service.referencedata.UserReferenceDataService;
 import org.openlmis.fulfillment.service.transfer.TransferDirection;
 import org.openlmis.fulfillment.testutils.DtoGenerator;
 import org.openlmis.fulfillment.testutils.OAuth2AuthenticationDataBuilder;
+import org.openlmis.fulfillment.testutils.ShipmentDataBuilder;
+import org.openlmis.fulfillment.testutils.ShipmentDraftDataBuilder;
 import org.openlmis.fulfillment.util.AuthenticationHelper;
 import org.openlmis.fulfillment.web.MissingPermissionException;
 import org.openlmis.fulfillment.web.ValidationException;
@@ -96,7 +106,7 @@ public class PermissionServiceTest {
   private SecurityContext securityContext;
 
   private UserDto user = DtoGenerator.of(UserDto.class);
-  private List<RightDto> rights = DtoGenerator.of(RightDto.class, 10);
+  private List<RightDto> rights = DtoGenerator.of(RightDto.class, 14);
   private Map<String, RightDto> rightsMap = ImmutableMap
       .<String, RightDto>builder()
       .put(ORDERS_TRANSFER, rights.get(0))
@@ -109,6 +119,10 @@ public class PermissionServiceTest {
       .put(SYSTEM_SETTINGS_MANAGE, rights.get(7))
       .put(ORDER_CREATE, rights.get(8))
       .put(ORDERS_DELETE, rights.get(9))
+      .put(TRANSFERS_VIEW, rights.get(10))
+      .put(TRANSFERS_REQUEST, rights.get(11))
+      .put(TRANSFERS_SEND, rights.get(12))
+      .put(TRANSFERS_RECEIVE, rights.get(13))
       .build();
 
   private ProofOfDelivery pod = new ProofOfDeliveryDataBuilder().build();
@@ -117,6 +131,16 @@ public class PermissionServiceTest {
 
   private ShipmentDto shipmentDto = new ShipmentDtoDataBuilder()
       .withOrder(new OrderObjectReferenceDto(order.getId()))
+      .build();
+
+  private Order transfer = new OrderDataBuilder().withType(OrderType.TRANSFER_REQUEST).build();
+  private Shipment transferShipment = new ShipmentDataBuilder().withOrder(transfer).build();
+  private ProofOfDelivery transferPod = new ProofOfDeliveryDataBuilder()
+      .withShipment(transferShipment)
+      .build();
+  private ShipmentDraft transferDraft = new ShipmentDraftDataBuilder().withOrder(transfer).build();
+  private ShipmentDto transferShipmentDto = new ShipmentDtoDataBuilder()
+      .withOrder(new OrderObjectReferenceDto(transfer.getId()))
       .build();
 
   private OAuth2Authentication trustedClient = new OAuth2AuthenticationDataBuilder()
@@ -133,6 +157,7 @@ public class PermissionServiceTest {
     user.setId(order.getCreatedById());
 
     when(orderRepository.findById(order.getId())).thenReturn(Optional.of(order));
+    when(orderRepository.findById(transfer.getId())).thenReturn(Optional.of(transfer));
 
     rightsMap.forEach((right, details) ->
         when(authenticationHelper.getRight(right)).thenReturn(details));
@@ -356,20 +381,21 @@ public class PermissionServiceTest {
   }
 
   @Test
-  public void canCreateTransferRequest() {
-    UUID requestingFacilityId = order.getRequestingFacilityId();
-    mockHasRight(ORDER_CREATE, null, null, requestingFacilityId);
+  public void canRequestTransfer() {
+    UUID requestingFacilityId = transfer.getRequestingFacilityId();
+    mockHasRight(TRANSFERS_REQUEST, null, null, requestingFacilityId);
 
-    permissionService.canCreateTransferRequest(requestingFacilityId);
+    permissionService.canRequestTransfer(requestingFacilityId);
 
-    verifyRight(ORDER_CREATE, null, null, requestingFacilityId);
+    verifyRight(TRANSFERS_REQUEST, null, null, requestingFacilityId);
   }
 
   @Test
-  public void cannotCreateTransferRequest() {
-    expectException(ORDER_CREATE);
+  public void cannotRequestTransferWithOrderCreate() {
+    mockHasRight(ORDER_CREATE, null, null, transfer.getRequestingFacilityId());
+    expectException(TRANSFERS_REQUEST);
 
-    permissionService.canCreateTransferRequest(order.getRequestingFacilityId());
+    permissionService.canRequestTransfer(transfer.getRequestingFacilityId());
   }
 
   @Test
@@ -390,38 +416,40 @@ public class PermissionServiceTest {
   }
 
   @Test
-  public void canViewRequestTransferPartnersWithOrderCreate() {
-    UUID facilityId = order.getRequestingFacilityId();
-    mockHasRight(ORDER_CREATE, null, null, facilityId);
+  public void canViewRequestTransferPartnersWithTransfersRequest() {
+    UUID facilityId = transfer.getRequestingFacilityId();
+    mockHasRight(TRANSFERS_REQUEST, null, null, facilityId);
 
     permissionService.canViewTransferPartners(facilityId, TransferDirection.REQUEST);
 
-    verifyRight(ORDER_CREATE, null, null, facilityId);
+    verifyRight(TRANSFERS_REQUEST, null, null, facilityId);
   }
 
   @Test
-  public void cannotViewRequestTransferPartnersWithoutOrderCreate() {
-    expectException(ORDER_CREATE);
+  public void cannotViewRequestTransferPartnersWithOrderCreate() {
+    mockHasRight(ORDER_CREATE, null, null, transfer.getRequestingFacilityId());
+    expectException(TRANSFERS_REQUEST);
 
-    permissionService.canViewTransferPartners(order.getRequestingFacilityId(),
+    permissionService.canViewTransferPartners(transfer.getRequestingFacilityId(),
         TransferDirection.REQUEST);
   }
 
   @Test
-  public void canViewSendTransferPartnersWithShipmentsEdit() {
-    UUID facilityId = order.getSupplyingFacilityId();
-    mockHasRight(SHIPMENTS_EDIT, null, null, facilityId);
+  public void canViewSendTransferPartnersWithTransfersSend() {
+    UUID facilityId = transfer.getSupplyingFacilityId();
+    mockHasRight(TRANSFERS_SEND, null, null, facilityId);
 
     permissionService.canViewTransferPartners(facilityId, TransferDirection.SEND);
 
-    verifyRight(SHIPMENTS_EDIT, null, null, facilityId);
+    verifyRight(TRANSFERS_SEND, null, null, facilityId);
   }
 
   @Test
-  public void cannotViewSendTransferPartnersWithoutShipmentsEdit() {
-    expectException(SHIPMENTS_EDIT);
+  public void cannotViewSendTransferPartnersWithShipmentsEdit() {
+    mockHasRight(SHIPMENTS_EDIT, null, null, transfer.getSupplyingFacilityId());
+    expectException(TRANSFERS_SEND);
 
-    permissionService.canViewTransferPartners(order.getSupplyingFacilityId(),
+    permissionService.canViewTransferPartners(transfer.getSupplyingFacilityId(),
         TransferDirection.SEND);
   }
 
@@ -430,7 +458,7 @@ public class PermissionServiceTest {
     UUID receivingFacilityId = order.getReceivingFacilityId();
     mockHasRight(ORDERS_DELETE, null, null, receivingFacilityId);
 
-    permissionService.canDeleteOrders(Collections.singletonList(receivingFacilityId));
+    permissionService.canDeleteOrders(Collections.singletonList(order));
 
     verifyRight(ORDERS_DELETE, null, null, receivingFacilityId);
   }
@@ -439,9 +467,244 @@ public class PermissionServiceTest {
   public void cannotDeleteOrder() {
     expectException(ORDER_CREATE, ORDERS_DELETE);
 
-    permissionService.canDeleteOrders(Collections.singletonList(order.getId()));
+    permissionService.canDeleteOrders(Collections.singletonList(order));
   }
-  
+
+  @Test
+  public void canDeleteTransferRequestWithTransfersRequest() {
+    mockHasRight(TRANSFERS_REQUEST, null, null, transfer.getRequestingFacilityId());
+
+    permissionService.canDeleteOrders(Collections.singletonList(transfer));
+
+    verifyRight(TRANSFERS_REQUEST, null, null, transfer.getRequestingFacilityId());
+  }
+
+  @Test
+  public void cannotDeleteTransferRequestWithOrderCreate() {
+    mockHasRight(ORDER_CREATE, null, null, transfer.getReceivingFacilityId());
+    expectException(TRANSFERS_REQUEST);
+
+    permissionService.canDeleteOrders(Collections.singletonList(transfer));
+  }
+
+  @Test
+  public void cannotDeleteOrdersWhenAnyOrderIsNotPermitted() {
+    mockHasRight(ORDERS_DELETE, null, null, order.getReceivingFacilityId());
+    expectException(TRANSFERS_REQUEST);
+
+    permissionService.canDeleteOrders(Arrays.asList(order, transfer));
+  }
+
+  @Test
+  public void canViewTransferWithTransfersViewAtSupplyingFacility() {
+    mockHasRight(TRANSFERS_VIEW, null, null, transfer.getSupplyingFacilityId());
+
+    permissionService.canViewOrder(transfer);
+  }
+
+  @Test
+  public void canViewTransferWithTransfersViewAtRequestingFacility() {
+    mockHasRight(TRANSFERS_VIEW, null, null, transfer.getRequestingFacilityId());
+
+    permissionService.canViewOrder(transfer);
+  }
+
+  @Test
+  public void canViewTransferWithTransfersSendAtSupplyingFacility() {
+    mockHasRight(TRANSFERS_SEND, null, null, transfer.getSupplyingFacilityId());
+
+    permissionService.canViewOrder(transfer);
+  }
+
+  @Test
+  public void canViewTransferWithTransfersRequestAtRequestingFacility() {
+    mockHasRight(TRANSFERS_REQUEST, null, null, transfer.getRequestingFacilityId());
+
+    permissionService.canViewOrder(transfer);
+  }
+
+  @Test
+  public void canViewTransferWithTransfersReceiveAtRequestingFacility() {
+    mockHasRight(TRANSFERS_RECEIVE, null, null, transfer.getRequestingFacilityId());
+
+    permissionService.canViewOrder(transfer);
+  }
+
+  @Test
+  public void cannotViewTransferWithTransfersSendAtRequestingFacility() {
+    mockHasRight(TRANSFERS_SEND, null, null, transfer.getRequestingFacilityId());
+    expectTransferViewException();
+
+    permissionService.canViewOrder(transfer);
+  }
+
+  @Test
+  public void cannotViewTransferWithOrderRights() {
+    mockHasRight(ORDERS_VIEW, null, null, transfer.getSupplyingFacilityId());
+    mockHasRight(SHIPMENTS_EDIT, null, null, transfer.getSupplyingFacilityId());
+    mockHasRight(PODS_MANAGE, transfer.getRequestingFacilityId(), transfer.getProgramId(), null);
+    expectTransferViewException();
+
+    permissionService.canViewOrder(transfer);
+  }
+
+  @Test
+  public void cannotViewOrderWithTransfersView() {
+    mockHasRight(TRANSFERS_VIEW, null, null, order.getSupplyingFacilityId());
+    mockHasRight(TRANSFERS_VIEW, null, null, order.getRequestingFacilityId());
+    expectException(
+        ORDERS_VIEW, ORDERS_EDIT, SHIPMENTS_EDIT, SHIPMENTS_VIEW, PODS_VIEW, PODS_MANAGE
+    );
+
+    permissionService.canViewOrder(order);
+  }
+
+  @Test
+  public void canCancelTransferWithTransfersSend() {
+    mockHasRight(TRANSFERS_SEND, null, null, transfer.getSupplyingFacilityId());
+
+    permissionService.canCancelOrder(transfer);
+
+    verifyRight(TRANSFERS_SEND, null, null, transfer.getSupplyingFacilityId());
+  }
+
+  @Test
+  public void cannotCancelTransferWithOrdersEdit() {
+    mockHasRight(ORDERS_EDIT, null, null, transfer.getSupplyingFacilityId());
+    expectException(TRANSFERS_SEND);
+
+    permissionService.canCancelOrder(transfer);
+  }
+
+  @Test
+  public void canManageTransferPodWithTransfersReceive() {
+    mockHasRight(TRANSFERS_RECEIVE, null, null, transferPod.getReceivingFacilityId());
+
+    permissionService.canManagePod(transferPod);
+
+    verifyRight(TRANSFERS_RECEIVE, null, null, transferPod.getReceivingFacilityId());
+  }
+
+  @Test
+  public void cannotManageTransferPodWithPodsManage() {
+    mockHasRight(PODS_MANAGE, transferPod.getReceivingFacilityId(), transferPod.getProgramId(),
+        null);
+    expectException(TRANSFERS_RECEIVE);
+
+    permissionService.canManagePod(transferPod);
+  }
+
+  @Test
+  public void cannotManageTransferPodWithTransfersView() {
+    mockHasRight(TRANSFERS_VIEW, null, null, transferPod.getReceivingFacilityId());
+    expectException(TRANSFERS_RECEIVE);
+
+    permissionService.canManagePod(transferPod);
+  }
+
+  @Test
+  public void cannotManagePodWithTransfersReceive() {
+    mockHasRight(TRANSFERS_RECEIVE, null, null, pod.getReceivingFacilityId());
+    expectException(PODS_MANAGE);
+
+    permissionService.canManagePod(pod);
+  }
+
+  @Test
+  public void canViewTransferPodWithTransfersViewAtReceivingFacility() {
+    mockHasRight(TRANSFERS_VIEW, null, null, transferPod.getReceivingFacilityId());
+
+    permissionService.canViewPod(transferPod);
+  }
+
+  @Test
+  public void canViewTransferPodWithTransfersSendAtSupplyingFacility() {
+    mockHasRight(TRANSFERS_SEND, null, null, transferPod.getSupplyingFacilityId());
+
+    permissionService.canViewPod(transferPod);
+  }
+
+  @Test
+  public void cannotViewTransferPodWithPodsView() {
+    mockHasRight(PODS_VIEW, transferPod.getReceivingFacilityId(), transferPod.getProgramId(),
+        null);
+    expectTransferViewException();
+
+    permissionService.canViewPod(transferPod);
+  }
+
+  @Test
+  public void canEditTransferShipmentWithTransfersSend() {
+    mockHasRight(TRANSFERS_SEND, null, null, transfer.getSupplyingFacilityId());
+
+    permissionService.canEditShipment(transferShipmentDto);
+
+    verifyRight(TRANSFERS_SEND, null, null, transfer.getSupplyingFacilityId());
+  }
+
+  @Test
+  public void cannotEditTransferShipmentWithShipmentsEdit() {
+    mockHasRight(SHIPMENTS_EDIT, null, null, transfer.getSupplyingFacilityId());
+    expectException(TRANSFERS_SEND);
+
+    permissionService.canEditShipment(transferShipmentDto);
+  }
+
+  @Test
+  public void cannotEditShipmentWithTransfersSend() {
+    mockHasRight(TRANSFERS_SEND, null, null, order.getSupplyingFacilityId());
+    expectException(SHIPMENTS_EDIT);
+
+    permissionService.canEditShipment(shipmentDto);
+  }
+
+  @Test
+  public void canEditTransferShipmentDraftWithTransfersSend() {
+    mockHasRight(TRANSFERS_SEND, null, null, transfer.getSupplyingFacilityId());
+
+    permissionService.canEditShipmentDraft(transferDraft);
+
+    verifyRight(TRANSFERS_SEND, null, null, transfer.getSupplyingFacilityId());
+  }
+
+  @Test
+  public void cannotEditTransferShipmentDraftWithShipmentsEdit() {
+    mockHasRight(SHIPMENTS_EDIT, null, null, transfer.getSupplyingFacilityId());
+    expectException(TRANSFERS_SEND);
+
+    permissionService.canEditShipmentDraft(transferDraft);
+  }
+
+  @Test
+  public void canViewTransferShipmentWithTransfersView() {
+    mockHasRight(TRANSFERS_VIEW, null, null, transfer.getSupplyingFacilityId());
+
+    permissionService.canViewShipment(transferShipment);
+  }
+
+  @Test
+  public void cannotViewTransferShipmentWithShipmentsView() {
+    mockHasRight(SHIPMENTS_VIEW, null, null, transfer.getSupplyingFacilityId());
+    expectTransferViewException();
+
+    permissionService.canViewShipment(transferShipment);
+  }
+
+  @Test
+  public void canViewTransferShipmentDraftWithTransfersSend() {
+    mockHasRight(TRANSFERS_SEND, null, null, transfer.getSupplyingFacilityId());
+
+    permissionService.canViewShipmentDraft(transfer);
+  }
+
+  @Test
+  public void cannotViewTransferShipmentDraftWithShipmentsEdit() {
+    mockHasRight(SHIPMENTS_EDIT, null, null, transfer.getSupplyingFacilityId());
+    expectTransferViewException();
+
+    permissionService.canViewShipmentDraft(transfer);
+  }
+
   @Test
   public void canManageShipment() {
     mockHasRight(SHIPMENTS_EDIT, null, null, order.getSupplyingFacilityId());
@@ -512,6 +775,10 @@ public class PermissionServiceTest {
     exception.expect(MissingPermissionException.class);
     exception.expect(hasProperty("params", arrayContaining(String.join(", ", rightNames))));
     exception.expectMessage(PERMISSIONS_MISSING);
+  }
+
+  private void expectTransferViewException() {
+    expectException(TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_SEND, TRANSFERS_RECEIVE);
   }
 
   private void verifyRight(String rightName, UUID facility, UUID program,
