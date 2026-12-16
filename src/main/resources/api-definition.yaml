@@ -391,8 +391,8 @@ resourceTypes:
       is: [ secured ]
       description: >
         Removes many orders by id. This endpoint requires ORDER_CREATE or ORDERS_DELETE right
-        (for receiving facility) for each order, or TRANSFERS_REQUEST (for requesting facility)
-        for a transfer order.
+        (for receiving facility) for each order. A transfer order requires TRANSFERS_REQUEST
+        (for requesting facility) instead.
       body:
         application/json:
           schema: idsDto
@@ -609,8 +609,8 @@ resourceTypes:
           is: [ secured ]
           description: >
             Cancel an order that cannot be fulfilled and remove its shipment draft. This endpoint
-            requires ORDERS_EDIT right (for supplying facility), or TRANSFERS_SEND for a transfer
-            order.
+            requires ORDERS_EDIT right (for supplying facility). A transfer order requires
+            TRANSFERS_SEND (for supplying facility) instead.
           responses:
             200:
               headers:
@@ -1082,8 +1082,8 @@ resourceTypes:
       put:
         is: [ secured ]
         description: >
-          Update existing proofOfDelivery. This endpoint requires PODS_MANAGE right, or
-          TRANSFERS_RECEIVE (for receiving facility) for a transfer order.
+          Update existing proofOfDelivery. This endpoint requires PODS_MANAGE right. A transfer
+          order requires TRANSFERS_RECEIVE (for receiving facility) instead.
         body:
           application/json:
             schema: proofOfDeliveryDto

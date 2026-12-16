@@ -36,8 +36,8 @@ import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_NOT_TRANSFER_RE
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_ORDERABLE_NOT_FOUND;
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_QUANTITY_TOO_LARGE;
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_REQUIRED_FIELD;
-import static org.openlmis.fulfillment.service.PermissionService.ORDER_CREATE;
 import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_EDIT;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_REQUEST;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
 import guru.nidi.ramltester.junit.RamlMatchers;
@@ -207,7 +207,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
 
   @Test
   public void shouldRejectTransferPartnersWhenUserHasNoRight() {
-    doThrow(new MissingPermissionException(ORDER_CREATE))
+    doThrow(new MissingPermissionException(TRANSFERS_REQUEST))
         .when(permissionService)
         .canViewTransferPartners(requesting.getId(), TransferDirection.REQUEST);
 
@@ -325,7 +325,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
 
   @Test
   public void shouldRejectTransferRequestWhenUserHasNoRight() {
-    doThrow(new MissingPermissionException(ORDER_CREATE))
+    doThrow(new MissingPermissionException(TRANSFERS_REQUEST))
         .when(permissionService).canRequestTransfer(requesting.getId());
 
     restAssured.given()
@@ -388,7 +388,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   @Test
   public void shouldRejectTransferRequestUpdateWhenUserHasNoRight() {
     givenBodyWithOtherFacilities();
-    doThrow(new MissingPermissionException(ORDER_CREATE))
+    doThrow(new MissingPermissionException(TRANSFERS_REQUEST))
         .when(permissionService).canRequestTransfer(requesting.getId());
 
     String messageKey = restAssured.given()
@@ -516,7 +516,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   public void shouldRejectTransferRequestSendWhenUserHasNoRight() {
     transferRequestDto.setOrderLineItems(Collections.singletonList(lineItem(10L)));
     givenBodyWithOtherFacilities();
-    doThrow(new MissingPermissionException(ORDER_CREATE))
+    doThrow(new MissingPermissionException(TRANSFERS_REQUEST))
         .when(permissionService).canRequestTransfer(requesting.getId());
 
     String messageKey = restAssured.given()
