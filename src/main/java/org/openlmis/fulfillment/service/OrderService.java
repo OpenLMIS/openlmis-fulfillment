@@ -334,16 +334,17 @@ public class OrderService {
     UserDto user = authenticationHelper.getCurrentUser();
     PermissionStrings.Handler handler = permissionService.getPermissionStrings(user.getId());
 
+    PermittedFacilities permittedFacilities = getPermittedFacilities(handler);
     NumberOfOrdersData ordersData = new NumberOfOrdersData();
     OrderSearchParams params = new OrderSearchParams();
 
     params.setStatus(Sets.asSet(FULFILLING.name(), ORDERED.name()));
     ordersData.setOrdersToBeExecuted(orderRepository.countOrders(params, null,
-        getPermittedFacilities(handler)));
+        permittedFacilities));
 
     params.setStatus(Sets.asSet(READY_TO_PACK.name(), SHIPPED.name(), IN_ROUTE.name()));
     ordersData.setOrdersToBeReceived(orderRepository.countOrders(params, null,
-        getPermittedFacilities(handler)));
+        permittedFacilities));
 
     return ordersData;
   }

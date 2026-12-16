@@ -281,6 +281,9 @@ public class OrderServiceTest {
 
     assertEquals(Long.valueOf(100L), result.getOrdersToBeExecuted());
     assertEquals(Long.valueOf(200L), result.getOrdersToBeReceived());
+    // every facility lookup is a call to the reference data service
+    verify(handler).getFacilityIds(TRANSFERS_VIEW, TRANSFERS_SEND);
+    verify(handler).getFacilityIds(TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE);
   }
 
   @Test
