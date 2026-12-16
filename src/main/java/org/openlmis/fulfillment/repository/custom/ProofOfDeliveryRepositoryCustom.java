@@ -26,5 +26,6 @@ public interface ProofOfDeliveryRepositoryCustom {
 
   Page<ProofOfDelivery> search(UUID shipmentId, UUID orderId, Set<OrderType> orderTypes,
       Set<UUID> receivingFacilityIds, Set<UUID> supplyingFacilityIds, Set<UUID> programIds,
+      Set<UUID> transferReceivingFacilityIds, Set<UUID> transferSupplyingFacilityIds,
       Pageable pageable);
 }

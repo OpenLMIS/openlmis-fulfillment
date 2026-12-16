@@ -20,6 +20,10 @@ import static org.apache.commons.collections4.CollectionUtils.isEmpty;
 import static org.openlmis.fulfillment.service.PermissionService.PODS_MANAGE;
 import static org.openlmis.fulfillment.service.PermissionService.PODS_VIEW;
 import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_EDIT;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_RECEIVE;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_REQUEST;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_SEND;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_VIEW;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -59,7 +63,10 @@ public class ProofOfDeliveryService {
    * If request was made by user then POD will be returned if user has any following permissions:
    * SHIPMENT_EDIT right with program and supplying facility from given POD,
    * POD_EDIT right with program and requesting facility from given POD,
-   * POD_VIEW right with program and requesting facility from given POD,
+   * POD_VIEW right with program and requesting facility from given POD.
+   * A transfer POD is returned instead by the transfer rights, whatever its program:
+   * TRANSFERS_VIEW, TRANSFERS_REQUEST or TRANSFERS_RECEIVE at its receiving facility,
+   * TRANSFERS_VIEW or TRANSFERS_SEND at its supplying facility.
    * If it was cross-service request then all PODs that met parameter criteria will be returned,
    * regardless of permissions.
    *
@@ -78,6 +85,8 @@ public class ProofOfDeliveryService {
     Set<UUID> programIds = new HashSet<>();
     Set<UUID> receivingFacilitiesIds = new HashSet<>();
     Set<UUID> supplyingFacilitiesIds = new HashSet<>();
+    Set<UUID> transferReceivingFacilitiesIds = new HashSet<>();
+    Set<UUID> transferSupplyingFacilitiesIds = new HashSet<>();
 
     if (null != user) {
       profiler.start("GET_PERMISSION_STRINGS");
@@ -87,16 +96,21 @@ public class ProofOfDeliveryService {
       profiler.start("RETRIEVE_LIST_OF_IDS_FROM_PERMISSION_STRINGS");
       populateIdsFromPermissionStrings(
           permissionStrings, programIds, receivingFacilitiesIds, supplyingFacilitiesIds);
+      populateTransferIdsFromPermissionStrings(permissionStrings,
+          transferReceivingFacilitiesIds, transferSupplyingFacilitiesIds);
 
       if (isEmpty(programIds)
           && isEmpty(receivingFacilitiesIds)
-          && isEmpty(supplyingFacilitiesIds)) {
+          && isEmpty(supplyingFacilitiesIds)
+          && isEmpty(transferReceivingFacilitiesIds)
+          && isEmpty(transferSupplyingFacilitiesIds)) {
         return Pagination.getPage(emptyList(), pageable, 0);
       }
     }
     profiler.start("FIND_PODS");
     Page<ProofOfDelivery> result = proofOfDeliveryRepository.search(shipmentId, orderId,
-        types, receivingFacilitiesIds, supplyingFacilitiesIds, programIds, pageable);
+        types, receivingFacilitiesIds, supplyingFacilitiesIds, programIds,
+        transferReceivingFacilitiesIds, transferSupplyingFacilitiesIds, pageable);
 
     profiler.stop().log();
     return result;
@@ -122,6 +136,21 @@ public class ProofOfDeliveryService {
             supplyingFacilitiesIds.add(permissionString.getFacilityId());
           }
         });
+  }
+
+  private void populateTransferIdsFromPermissionStrings(
+      Set<PermissionStringDto> permissionStrings, Set<UUID> receivingFacilitiesIds,
+      Set<UUID> supplyingFacilitiesIds) {
+    for (PermissionStringDto permissionString : permissionStrings) {
+      String right = permissionString.getRightName();
+      if (TRANSFERS_VIEW.equals(right) || TRANSFERS_REQUEST.equals(right)
+          || TRANSFERS_RECEIVE.equals(right)) {
+        receivingFacilitiesIds.add(permissionString.getFacilityId());
+      }
+      if (TRANSFERS_VIEW.equals(right) || TRANSFERS_SEND.equals(right)) {
+        supplyingFacilitiesIds.add(permissionString.getFacilityId());
+      }
+    }
   }
 
   private boolean isPodSearchRight(PermissionStringDto permissionString) {

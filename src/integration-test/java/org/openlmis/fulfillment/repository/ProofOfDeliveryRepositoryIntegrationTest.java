@@ -17,6 +17,8 @@ package org.openlmis.fulfillment.repository;
 
 import static java.util.Collections.emptySet;
 import static java.util.Collections.singleton;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.greaterThan;
@@ -39,7 +41,9 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.javers.core.Javers;
 import org.javers.core.commit.CommitMetadata;
 import org.javers.core.metamodel.object.CdoSnapshot;
@@ -290,7 +294,7 @@ public class ProofOfDeliveryRepositoryIntegrationTest extends
 
     for (ProofOfDelivery proofOfDelivery : list) {
       Page<ProofOfDelivery> found = proofOfDeliveryRepository.search(
-          proofOfDelivery.getShipment().getId(), null, null, null, null, null,
+          proofOfDelivery.getShipment().getId(), null, null, null, null, null, null, null,
           createPageable(10, 0));
 
       assertEquals(1, found.getTotalElements());
@@ -310,7 +314,8 @@ public class ProofOfDeliveryRepositoryIntegrationTest extends
 
     for (ProofOfDelivery proofOfDelivery : list) {
       Page<ProofOfDelivery> found = proofOfDeliveryRepository.search(
-          null, proofOfDelivery.getShipment().getOrder().getId(), null, null, null, null,
+          null, proofOfDelivery.getShipment().getOrder().getId(), null, null, null, null, null,
+          null,
           createPageable(10, 0));
 
       assertEquals(1, found.getTotalElements());
@@ -330,7 +335,8 @@ public class ProofOfDeliveryRepositoryIntegrationTest extends
 
     for (ProofOfDelivery proofOfDelivery : list) {
       Page<ProofOfDelivery> found = proofOfDeliveryRepository.search(
-          null, proofOfDelivery.getShipment().getOrder().getId(), null, null, null, null,
+          null, proofOfDelivery.getShipment().getOrder().getId(), null, null, null, null, null,
+          null,
           createPageable(10, 0));
 
       assertEquals(1, found.getTotalElements());
@@ -357,6 +363,8 @@ public class ProofOfDeliveryRepositoryIntegrationTest extends
           singleton(proofOfDelivery.getReceivingFacilityId()),
           singleton(proofOfDelivery.getSupplyingFacilityId()),
           singleton(proofOfDelivery.getProgramId()),
+          emptySet(),
+          emptySet(),
           createPageable(10, 0));
 
       assertEquals(1, found.getTotalElements());
@@ -380,6 +388,8 @@ public class ProofOfDeliveryRepositoryIntegrationTest extends
         emptySet(),
         emptySet(),
         emptySet(),
+        emptySet(),
+        emptySet(),
         createPageable(Integer.MAX_VALUE, 0));
 
     assertThat(found.getContent(), hasItems(
@@ -389,6 +399,29 @@ public class ProofOfDeliveryRepositoryIntegrationTest extends
     assertThat(found.getContent(),
         not(hasItem(hasProperty("id", is(requisitionLess.getId())))));
     assertThat(found.getTotalElements(), is((long) found.getContent().size()));
+  }
+
+  @Test
+  public void shouldFindTransferProofsOfDeliveryOnlyByTransferRights() {
+    UUID receiving = UUID.randomUUID();
+    UUID supplying = UUID.randomUUID();
+    UUID program = UUID.randomUUID();
+    ProofOfDelivery standard = proofOfDeliveryRepository.save(
+        buildInstance(OrderType.REQUISITION, receiving, supplying, program));
+    ProofOfDelivery transfer = proofOfDeliveryRepository.save(
+        buildInstance(OrderType.TRANSFER_REQUEST, receiving, supplying, program));
+
+    assertThat(searchIds(singleton(receiving), singleton(supplying), singleton(program),
+        emptySet(), emptySet()), contains(standard.getId()));
+    assertThat(searchIds(emptySet(), emptySet(), emptySet(),
+        singleton(receiving), emptySet()), contains(transfer.getId()));
+    assertThat(searchIds(emptySet(), emptySet(), emptySet(),
+        emptySet(), singleton(supplying)), contains(transfer.getId()));
+    assertThat(searchIds(singleton(receiving), emptySet(), singleton(UUID.randomUUID()),
+        singleton(receiving), emptySet()), contains(transfer.getId()));
+    assertThat(searchIds(singleton(receiving), emptySet(), singleton(program),
+        singleton(receiving), emptySet()),
+        containsInAnyOrder(standard.getId(), transfer.getId()));
   }
 
   @Test
@@ -405,6 +438,8 @@ public class ProofOfDeliveryRepositoryIntegrationTest extends
         null,
         null,
         null,
+        emptySet(),
+        emptySet(),
         emptySet(),
         emptySet(),
         emptySet(),
@@ -433,6 +468,8 @@ public class ProofOfDeliveryRepositoryIntegrationTest extends
         emptySet(),
         emptySet(),
         emptySet(),
+        emptySet(),
+        emptySet(),
         createPageable(Integer.MAX_VALUE, 0));
 
     assertThat(found.getContent(), empty());
@@ -454,6 +491,8 @@ public class ProofOfDeliveryRepositoryIntegrationTest extends
         null,
         null,
         null,
+        emptySet(),
+        emptySet(),
         emptySet(),
         emptySet(),
         emptySet(),
@@ -486,6 +525,8 @@ public class ProofOfDeliveryRepositoryIntegrationTest extends
           null,
           null,
           null,
+          emptySet(),
+          emptySet(),
           emptySet(),
           emptySet(),
           emptySet(),
@@ -530,19 +571,45 @@ public class ProofOfDeliveryRepositoryIntegrationTest extends
     }
   }
 
+  private List<UUID> searchIds(Set<UUID> receiving, Set<UUID> supplying, Set<UUID> programs,
+      Set<UUID> transferReceiving, Set<UUID> transferSupplying) {
+    return proofOfDeliveryRepository
+        .search(null, null, null, receiving, supplying, programs, transferReceiving,
+            transferSupplying, createPageable(10, 0))
+        .getContent()
+        .stream()
+        .map(ProofOfDelivery::getId)
+        .collect(Collectors.toList());
+  }
+
+  private ProofOfDelivery buildInstance(OrderType type, UUID receiving, UUID supplying,
+      UUID program) {
+    return buildInstance(true, new OrderDataBuilder()
+        .withoutId()
+        .withoutLineItems()
+        .withType(type)
+        .withReceivingFacilityId(receiving)
+        .withSupplyingFacilityId(supplying)
+        .withProgramId(program)
+        .build());
+  }
+
   private ProofOfDelivery buildInstance(boolean withLineItems) {
     return buildInstance(withLineItems, OrderType.REQUISITION);
   }
 
   private ProofOfDelivery buildInstance(boolean withLineItems, OrderType orderType) {
-    OrderableDto orderableDto = new OrderableDataBuilder()
-        .withId(UUID.randomUUID())
-        .withVersionNumber(1L)
-        .build();
-    Order order = new OrderDataBuilder()
+    return buildInstance(withLineItems, new OrderDataBuilder()
         .withoutId()
         .withoutLineItems()
         .withType(orderType)
+        .build());
+  }
+
+  private ProofOfDelivery buildInstance(boolean withLineItems, Order order) {
+    OrderableDto orderableDto = new OrderableDataBuilder()
+        .withId(UUID.randomUUID())
+        .withVersionNumber(1L)
         .build();
     Shipment shipment = new ShipmentDataBuilder()
         .withoutId()
