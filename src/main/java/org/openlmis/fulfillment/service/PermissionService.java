@@ -19,7 +19,9 @@ import static org.apache.commons.lang.BooleanUtils.isTrue;
 import static org.apache.commons.lang3.StringUtils.startsWith;
 import static org.openlmis.fulfillment.i18n.MessageKeys.ORDER_NOT_FOUND;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import javax.validation.constraints.NotNull;
 import org.openlmis.fulfillment.domain.Order;
@@ -213,23 +215,29 @@ public class PermissionService {
 
   /**
    * Checks if user can delete each of the given orders: a transfer request on behalf of its
-   * requesting facility, any other order on behalf of its receiving facility.
+   * requesting facility, any other order on behalf of its receiving facility. Each facility is
+   * checked once, as every check is a call to the reference data service.
    *
    * @param orders orders to be checked
    */
   public void canDeleteOrders(List<Order> orders) {
+    Set<UUID> receivingFacilityIds = new LinkedHashSet<>();
+    Set<UUID> transferRequestingFacilityIds = new LinkedHashSet<>();
     for (Order order : orders) {
       if (order.isTransfer()) {
-        canRequestTransfer(order.getRequestingFacilityId());
-        continue;
+        transferRequestingFacilityIds.add(order.getRequestingFacilityId());
+      } else {
+        receivingFacilityIds.add(order.getReceivingFacilityId());
       }
+    }
 
-      UUID receivingFacilityId = order.getReceivingFacilityId();
+    for (UUID receivingFacilityId : receivingFacilityIds) {
       if (!hasPermission(ORDER_CREATE, receivingFacilityId)
           && !hasPermission(ORDERS_DELETE, receivingFacilityId)) {
         throw new MissingPermissionException(ORDER_CREATE, ORDERS_DELETE);
       }
     }
+    transferRequestingFacilityIds.forEach(this::canRequestTransfer);
   }
 
   /**

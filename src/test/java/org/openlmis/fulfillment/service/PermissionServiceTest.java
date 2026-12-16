@@ -488,6 +488,31 @@ public class PermissionServiceTest {
   }
 
   @Test
+  public void shouldCheckDeleteOnceForOrdersAtTheSameFacility() {
+    UUID receivingFacilityId = order.getReceivingFacilityId();
+    Order other = new OrderDataBuilder().withReceivingFacilityId(receivingFacilityId).build();
+    mockHasRight(ORDERS_DELETE, null, null, receivingFacilityId);
+
+    permissionService.canDeleteOrders(Arrays.asList(order, other));
+
+    verifyRight(ORDERS_DELETE, null, null, receivingFacilityId);
+  }
+
+  @Test
+  public void shouldCheckDeleteOnceForTransfersAtTheSameFacility() {
+    UUID requestingFacilityId = transfer.getRequestingFacilityId();
+    Order other = new OrderDataBuilder()
+        .withType(OrderType.TRANSFER_REQUEST)
+        .withRequestingFacilityId(requestingFacilityId)
+        .build();
+    mockHasRight(TRANSFERS_REQUEST, null, null, requestingFacilityId);
+
+    permissionService.canDeleteOrders(Arrays.asList(transfer, other));
+
+    verifyRight(TRANSFERS_REQUEST, null, null, requestingFacilityId);
+  }
+
+  @Test
   public void cannotDeleteOrdersWhenAnyOrderIsNotPermitted() {
     mockHasRight(ORDERS_DELETE, null, null, order.getReceivingFacilityId());
     expectException(TRANSFERS_REQUEST);
