@@ -17,6 +17,7 @@ New functionality added in a backwards-compatible manner:
 
 Bug fixes:
 * [OLMIS-8493](https://openlmis.atlassian.net/browse/OLMIS-8493): DELETE `/api/orders` checks the rights for every order's facility, not only for the first order's.
+* [OLMIS-8493](https://openlmis.atlassian.net/browse/OLMIS-8493): PUT `/api/shipmentDrafts/{id}` returns 400 when the body names another order than the existing draft's. The rights were checked on the order in the body, and the draft was then moved to that order.
 * [OLMIS-8406](https://openlmis.atlassian.net/browse/OLMIS-8406): GET `/api/proofsOfDelivery` now pages identifiers in the database rather than loading every matching row and paging in memory (`HHH000104`). An unsorted search is now ordered by identifier, where before it had no order at all.
 
 9.4.2 / 2026-10-16

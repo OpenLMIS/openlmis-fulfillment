@@ -1511,7 +1511,7 @@ resourceTypes:
           repeat: false
       put:
         is: [ secured ]
-        description: Create or update shipment draft. This endpoint requires SHIPMENT_EDIT right. A transfer order requires TRANSFERS_SEND (for supplying facility) instead.
+        description: Create or update shipment draft. This endpoint requires SHIPMENT_EDIT right. A transfer order requires TRANSFERS_SEND (for supplying facility) instead. Returns 400 when the draft exists for another order.
         body:
           application/json:
             schema: shipmentDraft
