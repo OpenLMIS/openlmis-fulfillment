@@ -194,9 +194,6 @@ public class ObjReferenceExpanderTest {
 
   @Test
   public void shouldExpandOrderTypeIntoOrderReference() {
-    final ShipmentDto shipment = new ShipmentDtoDataBuilder()
-        .withOrder(new OrderObjectReferenceDto(UUID.randomUUID(), "http://localhost"))
-        .build();
     OrderDto order = new OrderDto();
     order.setType(OrderType.TRANSFER_REQUEST);
     order.setQuotedCost(BigDecimal.ZERO);
@@ -205,6 +202,9 @@ public class ObjReferenceExpanderTest {
     when(restTemplate.exchange(any(URI.class), eq(HttpMethod.GET), any(HttpEntity.class),
         eq(OrderDto.class))).thenReturn(ResponseEntity.ok(order));
 
+    ShipmentDto shipment = new ShipmentDtoDataBuilder()
+        .withOrder(new OrderObjectReferenceDto(UUID.randomUUID(), "http://localhost"))
+        .build();
     objReferenceExpander.expandDto(shipment, singleton("order"));
 
     assertEquals(OrderType.TRANSFER_REQUEST, shipment.getOrder().getType());
