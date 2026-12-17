@@ -46,6 +46,16 @@ public class OrderTest {
   }
 
   @Test
+  public void shouldCheckIfOrderIsTransfer() {
+    assertTrue(new OrderDataBuilder().withType(OrderType.TRANSFER_REQUEST).build().isTransfer());
+    assertTrue(new OrderDataBuilder().withType(OrderType.TRANSFER_PUSH).build().isTransfer());
+
+    assertFalse(new OrderDataBuilder().withType(OrderType.REQUISITION).build().isTransfer());
+    assertFalse(new OrderDataBuilder().withType(OrderType.REQUISITION_LESS).build().isTransfer());
+    assertFalse(new OrderDataBuilder().withType(null).build().isTransfer());
+  }
+
+  @Test
   public void shouldPrepareOrderForLocalFulfill() {
     Order order = new OrderDataBuilder().build();
     order.prepareToLocalFulfill();

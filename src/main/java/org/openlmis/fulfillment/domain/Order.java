@@ -221,6 +221,10 @@ public class Order extends BaseEntity {
     return OrderType.TRANSFER_REQUEST == type;
   }
 
+  public boolean isTransfer() {
+    return OrderType.TRANSFER_TYPES.contains(type);
+  }
+
   public boolean isOrdered() {
     return OrderStatus.ORDERED.equals(status);
   }

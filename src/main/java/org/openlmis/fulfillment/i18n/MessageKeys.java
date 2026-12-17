@@ -222,6 +222,8 @@ public abstract class MessageKeys {
       join(ERROR_PREFIX, SHIPMENT_DRAFT, ORDER, NOT_FOUND);
   public static final String SHIPMENT_DRAFT_ID_MISMATCH =
       join(ERROR_PREFIX, SHIPMENT_DRAFT, "id", "mismatch");
+  public static final String SHIPMENT_DRAFT_ORDER_MISMATCH =
+      join(ERROR_PREFIX, SHIPMENT_DRAFT, ORDER, "mismatch");
   public static final String SHIPMENT_DRAT_ORDER_DUPLICATE =
       join(ERROR_PREFIX, SHIPMENT_DRAFT, ORDER, DUPLICATE);
   public static final String CANNOT_CREATE_SHIPMENT_DRAFT_FOR_ORDER_WITH_WRONG_STATUS =

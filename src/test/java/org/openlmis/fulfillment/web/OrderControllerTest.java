@@ -220,10 +220,6 @@ public class OrderControllerTest {
     orders.add(orderTwo);
     when(orderRepository.findByIdInAndStatus(ids, OrderStatus.CREATING)).thenReturn(orders);
 
-    List<UUID> receivingIds = new ArrayList<>();
-    receivingIds.add(order.getReceivingFacilityId());
-    receivingIds.add(orderTwo.getReceivingFacilityId());
-
     IdsDto idsDto = new IdsDto();
     idsDto.setIds(ids);
 
@@ -232,7 +228,7 @@ public class OrderControllerTest {
 
     //then
     verify(orderRepository).findByIdInAndStatus(ids, OrderStatus.CREATING);
-    verify(permissionService).canDeleteOrders(receivingIds);
+    verify(permissionService).canDeleteOrders(orders);
     verify(orderRepository).deleteById(order.getId());
     verify(orderRepository).deleteById(orderTwo.getId());
   }

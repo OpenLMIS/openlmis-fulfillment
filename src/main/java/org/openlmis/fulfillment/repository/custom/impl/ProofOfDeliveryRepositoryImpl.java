@@ -72,6 +72,12 @@ public class ProofOfDeliveryRepositoryImpl implements ProofOfDeliveryRepositoryC
       "o.supplyingFacilityId IN (:supplyingFacilityIds)";
   private static final String WITH_PROGRAM_IDS =
       "o.programId IN (:programIds)";
+  private static final String WITH_TRANSFER_RECEIVING_FACILITIES =
+      "o.receivingFacilityId IN (:transferReceivingFacilityIds)";
+  private static final String WITH_TRANSFER_SUPPLYING_FACILITIES =
+      "o.supplyingFacilityId IN (:transferSupplyingFacilityIds)";
+  private static final String IS_TRANSFER = "o.type IN (:transferTypes)";
+  private static final String NOT_TRANSFER = "o.type NOT IN (:transferTypes)";
 
   @PersistenceContext
   private EntityManager entityManager;
@@ -79,7 +85,9 @@ public class ProofOfDeliveryRepositoryImpl implements ProofOfDeliveryRepositoryC
   /**
    * This method retrieves all Proofs of Delivery (PODs) matching the provided parameters.
    * The receiving and supplying facility IDs are used in `OR` clauses to match the associated
-   * facilities.
+   * facilities. The standard facility and program IDs match PODs of orders that are not
+   * transfers; the transfer facility IDs match PODs of transfer orders, whatever their program.
+   * With no facility IDs at all the facilities are not filtered.
    *
    * @param shipmentId           UUID of the associated shipment.
    * @param orderId              UUID of the associated order.
@@ -87,6 +95,8 @@ public class ProofOfDeliveryRepositoryImpl implements ProofOfDeliveryRepositoryC
    * @param receivingFacilityIds List of UUIDs of receiving facilities in the associated order.
    * @param supplyingFacilityIds List of UUIDs of supplying facilities in the associated order.
    * @param programIds           List of UUIDs of programs associated with the order.
+   * @param transferReceivingFacilityIds UUIDs of receiving facilities of transfer orders.
+   * @param transferSupplyingFacilityIds UUIDs of supplying facilities of transfer orders.
    * @param pageable             Pagination parameters to limit the result set.
    * @return A list of Proofs of Delivery (PODs) matching the provided parameters.
    */
@@ -97,18 +107,22 @@ public class ProofOfDeliveryRepositoryImpl implements ProofOfDeliveryRepositoryC
       Set<UUID> receivingFacilityIds,
       Set<UUID> supplyingFacilityIds,
       Set<UUID> programIds,
+      Set<UUID> transferReceivingFacilityIds,
+      Set<UUID> transferSupplyingFacilityIds,
       Pageable pageable
   ) {
     TypedQuery<Long> countQuery = prepareQuery(
-        POD_COUNT, shipmentId, orderId, orderTypes, receivingFacilityIds,
-        supplyingFacilityIds, programIds, pageable, Long.class
+        POD_COUNT, shipmentId, orderId, orderTypes, receivingFacilityIds, supplyingFacilityIds,
+        programIds, transferReceivingFacilityIds, transferSupplyingFacilityIds, pageable,
+        Long.class
     );
     Long count = countQuery.getSingleResult();
 
     if (count > 0) {
       TypedQuery<UUID> idQuery = prepareQuery(
           POD_ID_SELECT, shipmentId, orderId, orderTypes, receivingFacilityIds,
-          supplyingFacilityIds, programIds, pageable, UUID.class
+          supplyingFacilityIds, programIds, transferReceivingFacilityIds,
+          transferSupplyingFacilityIds, pageable, UUID.class
       );
 
       List<UUID> ids = idQuery
@@ -151,13 +165,15 @@ public class ProofOfDeliveryRepositoryImpl implements ProofOfDeliveryRepositoryC
       Set<UUID> receivingFacilityIds,
       Set<UUID> supplyingFacilityIds,
       Set<UUID> programIds,
+      Set<UUID> transferReceivingFacilityIds,
+      Set<UUID> transferSupplyingFacilityIds,
       Pageable pageable,
       Class<T> resultClass
   ) {
     Map<String, Object> params = new HashMap<>();
     List<String> whereClauses = buildWhereClauses(
-        shipmentId, orderId, orderTypes, receivingFacilityIds,
-        supplyingFacilityIds, programIds, params
+        shipmentId, orderId, orderTypes, receivingFacilityIds, supplyingFacilityIds, programIds,
+        transferReceivingFacilityIds, transferSupplyingFacilityIds, params
     );
 
     String query = buildQuery(select, whereClauses, pageable);
@@ -175,6 +191,8 @@ public class ProofOfDeliveryRepositoryImpl implements ProofOfDeliveryRepositoryC
       Set<UUID> receivingFacilityIds,
       Set<UUID> supplyingFacilityIds,
       Set<UUID> programIds,
+      Set<UUID> transferReceivingFacilityIds,
+      Set<UUID> transferSupplyingFacilityIds,
       Map<String, Object> params
   ) {
     List<String> whereClauses = new ArrayList<>();
@@ -183,17 +201,37 @@ public class ProofOfDeliveryRepositoryImpl implements ProofOfDeliveryRepositoryC
     addCondition(whereClauses, params, orderId, "orderId", WITH_ORDER_ID);
     addCondition(whereClauses, params, orderTypes, "orderTypes", WITH_ORDER_TYPES);
 
-    List<String> orConditions = new ArrayList<>();
-    addCondition(orConditions, params, receivingFacilityIds,
+    List<String> standardConditions = new ArrayList<>();
+    addCondition(standardConditions, params, receivingFacilityIds,
         "receivingFacilityIds", WITH_RECEIVING_FACILITIES);
-    addCondition(orConditions, params, supplyingFacilityIds,
+    addCondition(standardConditions, params, supplyingFacilityIds,
         "supplyingFacilityIds", WITH_SUPPLYING_FACILITIES);
 
-    if (!orConditions.isEmpty()) {
-      whereClauses.add("(" + String.join(OR, orConditions) + ")");
+    List<String> transferConditions = new ArrayList<>();
+    addCondition(transferConditions, params, transferReceivingFacilityIds,
+        "transferReceivingFacilityIds", WITH_TRANSFER_RECEIVING_FACILITIES);
+    addCondition(transferConditions, params, transferSupplyingFacilityIds,
+        "transferSupplyingFacilityIds", WITH_TRANSFER_SUPPLYING_FACILITIES);
+
+    if (standardConditions.isEmpty() && transferConditions.isEmpty()) {
+      addCondition(whereClauses, params, programIds, "programIds", WITH_PROGRAM_IDS);
+      return whereClauses;
     }
 
-    addCondition(whereClauses, params, programIds, "programIds", WITH_PROGRAM_IDS);
+    // the program filter comes from the standard rights only: transfer rights carry no program
+    List<String> branches = new ArrayList<>();
+    if (!standardConditions.isEmpty()) {
+      List<String> standard = new ArrayList<>();
+      standard.add(NOT_TRANSFER);
+      standard.add("(" + String.join(OR, standardConditions) + ")");
+      addCondition(standard, params, programIds, "programIds", WITH_PROGRAM_IDS);
+      branches.add("(" + String.join(AND, standard) + ")");
+    }
+    if (!transferConditions.isEmpty()) {
+      branches.add("(" + IS_TRANSFER + AND + "(" + String.join(OR, transferConditions) + "))");
+    }
+    params.put("transferTypes", OrderType.TRANSFER_TYPES);
+    whereClauses.add("(" + String.join(OR, branches) + ")");
     return whereClauses;
   }
 

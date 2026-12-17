@@ -36,8 +36,8 @@ import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_NOT_TRANSFER_RE
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_ORDERABLE_NOT_FOUND;
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_QUANTITY_TOO_LARGE;
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_REQUIRED_FIELD;
-import static org.openlmis.fulfillment.service.PermissionService.ORDER_CREATE;
-import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_EDIT;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_REQUEST;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_SEND;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
 import guru.nidi.ramltester.junit.RamlMatchers;
@@ -207,7 +207,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
 
   @Test
   public void shouldRejectTransferPartnersWhenUserHasNoRight() {
-    doThrow(new MissingPermissionException(ORDER_CREATE))
+    doThrow(new MissingPermissionException(TRANSFERS_REQUEST))
         .when(permissionService)
         .canViewTransferPartners(requesting.getId(), TransferDirection.REQUEST);
 
@@ -267,7 +267,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
     assertThat(type, is(OrderType.TRANSFER_REQUEST.name()));
     assertThat(RAML_ASSERT_MESSAGE, restAssured.getLastReport(), RamlMatchers.hasNoViolations());
 
-    verify(permissionService).canCreateTransferRequest(requesting.getId());
+    verify(permissionService).canRequestTransfer(requesting.getId());
     verify(transferPartnerService)
         .isValidPair(supplying.getId(), requesting.getId(), program.getId());
 
@@ -325,8 +325,8 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
 
   @Test
   public void shouldRejectTransferRequestWhenUserHasNoRight() {
-    doThrow(new MissingPermissionException(ORDER_CREATE))
-        .when(permissionService).canCreateTransferRequest(requesting.getId());
+    doThrow(new MissingPermissionException(TRANSFERS_REQUEST))
+        .when(permissionService).canRequestTransfer(requesting.getId());
 
     restAssured.given()
         .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
@@ -357,7 +357,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
         .then()
         .statusCode(200);
 
-    verify(permissionService).canCreateTransferRequest(requesting.getId());
+    verify(permissionService).canRequestTransfer(requesting.getId());
     verify(transferPartnerService)
         .isValidPair(supplying.getId(), requesting.getId(), program.getId());
     verify(orderService)
@@ -388,8 +388,8 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   @Test
   public void shouldRejectTransferRequestUpdateWhenUserHasNoRight() {
     givenBodyWithOtherFacilities();
-    doThrow(new MissingPermissionException(ORDER_CREATE))
-        .when(permissionService).canCreateTransferRequest(requesting.getId());
+    doThrow(new MissingPermissionException(TRANSFERS_REQUEST))
+        .when(permissionService).canRequestTransfer(requesting.getId());
 
     String messageKey = restAssured.given()
         .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
@@ -516,8 +516,8 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   public void shouldRejectTransferRequestSendWhenUserHasNoRight() {
     transferRequestDto.setOrderLineItems(Collections.singletonList(lineItem(10L)));
     givenBodyWithOtherFacilities();
-    doThrow(new MissingPermissionException(ORDER_CREATE))
-        .when(permissionService).canCreateTransferRequest(requesting.getId());
+    doThrow(new MissingPermissionException(TRANSFERS_REQUEST))
+        .when(permissionService).canRequestTransfer(requesting.getId());
 
     String messageKey = restAssured.given()
         .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
@@ -651,7 +651,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
 
   @Test
   public void shouldNotSendTransferWhenUserHasNoShipmentsEditRight() {
-    doThrow(new MissingPermissionException(SHIPMENTS_EDIT))
+    doThrow(new MissingPermissionException(TRANSFERS_SEND))
         .when(permissionService).canSendTransfer(supplying.getId());
 
     String messageKey = postTransferSend(transferSend(5L), 403);
@@ -925,8 +925,8 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   }
 
   private void verifyCheckedOnSavedTransferRequest() {
-    verify(permissionService).canCreateTransferRequest(requesting.getId());
-    verify(permissionService, times(1)).canCreateTransferRequest(any());
+    verify(permissionService).canRequestTransfer(requesting.getId());
+    verify(permissionService, times(1)).canRequestTransfer(any());
     verify(transferPartnerService)
         .isValidPair(supplying.getId(), requesting.getId(), program.getId());
     verify(transferPartnerService, times(1)).isValidPair(any(), any(), any());
