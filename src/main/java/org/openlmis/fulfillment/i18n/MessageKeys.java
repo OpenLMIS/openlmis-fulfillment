@@ -118,8 +118,16 @@ public abstract class MessageKeys {
   public static final String TRANSFER_REQUIRED_FIELD = join(ERROR_PREFIX, TRANSFER, REQUIRED);
   public static final String TRANSFER_NOTHING_TO_SEND =
       join(ERROR_PREFIX, TRANSFER, "nothingToSend");
+  public static final String TRANSFER_INVALID_QUANTITY =
+      join(ERROR_PREFIX, TRANSFER, "invalidQuantity");
   public static final String TRANSFER_NOT_TRANSFER_REQUEST =
       join(ERROR_PREFIX, TRANSFER, "notTransferRequest");
+  public static final String TRANSFER_DUPLICATE_LINE_ITEM =
+      join(ERROR_PREFIX, TRANSFER, "duplicateLineItem");
+  public static final String TRANSFER_ORDERABLE_NOT_FOUND =
+      join(ERROR_PREFIX, TRANSFER, "orderableNotFound");
+  public static final String TRANSFER_QUANTITY_TOO_LARGE =
+      join(ERROR_PREFIX, TRANSFER, "quantityTooLarge");
 
   public static final String ORDER_CANCEL_INVALID_STATUS =
       join(ERROR_PREFIX, ORDER_CANCEL, INVALID_STATUS);
