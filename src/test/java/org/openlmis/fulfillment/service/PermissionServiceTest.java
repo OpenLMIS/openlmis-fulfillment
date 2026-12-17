@@ -399,20 +399,28 @@ public class PermissionServiceTest {
   }
 
   @Test
-  public void canSendTransfer() {
-    UUID supplyingFacilityId = order.getSupplyingFacilityId();
-    mockHasRight(SHIPMENTS_EDIT, null, null, supplyingFacilityId);
+  public void canSendTransferWithTransfersSend() {
+    UUID supplyingFacilityId = transfer.getSupplyingFacilityId();
+    mockHasRight(TRANSFERS_SEND, null, null, supplyingFacilityId);
 
     permissionService.canSendTransfer(supplyingFacilityId);
 
-    verifyRight(SHIPMENTS_EDIT, null, null, supplyingFacilityId);
+    verifyRight(TRANSFERS_SEND, null, null, supplyingFacilityId);
+  }
+
+  @Test
+  public void cannotSendTransferWithShipmentsEdit() {
+    mockHasRight(SHIPMENTS_EDIT, null, null, transfer.getSupplyingFacilityId());
+    expectException(TRANSFERS_SEND);
+
+    permissionService.canSendTransfer(transfer.getSupplyingFacilityId());
   }
 
   @Test
   public void cannotSendTransfer() {
-    expectException(SHIPMENTS_EDIT);
+    expectException(TRANSFERS_SEND);
 
-    permissionService.canSendTransfer(order.getSupplyingFacilityId());
+    permissionService.canSendTransfer(transfer.getSupplyingFacilityId());
   }
 
   @Test

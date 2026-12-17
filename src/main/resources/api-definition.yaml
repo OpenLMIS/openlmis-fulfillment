@@ -929,7 +929,7 @@ resourceTypes:
           creates a TRANSFER_PUSH order, ships it (shipment and issue stock event) and creates
           its proof of delivery; when stock management rejects the stock event (for example
           because there is not enough stock) nothing is saved. Quantities are in packs.
-          Requires SHIPMENTS_EDIT on the supplying facility; a service token must pass
+          Requires TRANSFERS_SEND on the supplying facility; a service token must pass
           shippedBy. Returns 400 when the facilities are not transfer partners for the program,
           a field is missing, there are no line items, any line's quantity is missing, not
           greater than zero or too large, an orderable is not found, or the same orderable and

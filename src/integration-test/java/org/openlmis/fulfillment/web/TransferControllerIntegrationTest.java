@@ -36,8 +36,8 @@ import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_NOT_TRANSFER_RE
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_ORDERABLE_NOT_FOUND;
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_QUANTITY_TOO_LARGE;
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_REQUIRED_FIELD;
-import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_EDIT;
 import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_REQUEST;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_SEND;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
 import guru.nidi.ramltester.junit.RamlMatchers;
@@ -651,7 +651,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
 
   @Test
   public void shouldNotSendTransferWhenUserHasNoShipmentsEditRight() {
-    doThrow(new MissingPermissionException(SHIPMENTS_EDIT))
+    doThrow(new MissingPermissionException(TRANSFERS_SEND))
         .when(permissionService).canSendTransfer(supplying.getId());
 
     String messageKey = postTransferSend(transferSend(5L), 403);

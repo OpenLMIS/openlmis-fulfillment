@@ -198,7 +198,7 @@ public class PermissionService {
    * @param supplyingFacilityId id of the facility that sends stock
    */
   public void canSendTransfer(UUID supplyingFacilityId) {
-    checkPermission(SHIPMENTS_EDIT, supplyingFacilityId);
+    checkPermission(TRANSFERS_SEND, supplyingFacilityId);
   }
 
   /**
