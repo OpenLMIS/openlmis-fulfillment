@@ -17,6 +17,7 @@ package org.openlmis.fulfillment.web.shipmentdraft;
 
 import static org.openlmis.fulfillment.i18n.MessageKeys.CANNOT_CREATE_SHIPMENT_DRAFT_FOR_ORDER_WITH_WRONG_STATUS;
 import static org.openlmis.fulfillment.i18n.MessageKeys.SHIPMENT_DRAFT_ID_MISMATCH;
+import static org.openlmis.fulfillment.i18n.MessageKeys.SHIPMENT_DRAFT_ORDER_MISMATCH;
 import static org.openlmis.fulfillment.i18n.MessageKeys.SHIPMENT_DRAFT_ORDER_NOT_FOUND;
 import static org.openlmis.fulfillment.i18n.MessageKeys.SHIPMENT_DRAFT_ORDER_REQUIRED;
 import static org.openlmis.fulfillment.i18n.MessageKeys.SHIPMENT_NOT_FOUND;
@@ -170,6 +171,10 @@ public class ShipmentDraftController extends BaseController {
       profiler.start("SAVE_NEW_DRAFT");
       draft = repository.save(newDraft);
     } else {
+      // the rights were checked on the order in the body, so it must be the draft's own order
+      if (!existingDraft.getOrder().getId().equals(draftDto.getOrder().getId())) {
+        throw new ValidationException(SHIPMENT_DRAFT_ORDER_MISMATCH);
+      }
       profiler.start("UPDATE_AND_SAVE_DRAFT");
       existingDraft.updateFrom(newDraft);
       draft = repository.save(existingDraft);

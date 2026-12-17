@@ -33,6 +33,10 @@ import static org.openlmis.fulfillment.service.PermissionService.PODS_MANAGE;
 import static org.openlmis.fulfillment.service.PermissionService.PODS_VIEW;
 import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_EDIT;
 import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_VIEW;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_RECEIVE;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_REQUEST;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_SEND;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_VIEW;
 
 import java.util.HashMap;
 import java.util.List;
@@ -50,6 +54,7 @@ import org.openlmis.fulfillment.domain.OrderLineItem;
 import org.openlmis.fulfillment.domain.OrderNumberConfiguration;
 import org.openlmis.fulfillment.domain.OrderStatsData;
 import org.openlmis.fulfillment.domain.OrderStatus;
+import org.openlmis.fulfillment.domain.OrderType;
 import org.openlmis.fulfillment.domain.TransferProperties;
 import org.openlmis.fulfillment.domain.TransferType;
 import org.openlmis.fulfillment.domain.UpdateDetails;
@@ -61,6 +66,7 @@ import org.openlmis.fulfillment.extension.point.OrderNumberGenerator;
 import org.openlmis.fulfillment.repository.OrderNumberConfigurationRepository;
 import org.openlmis.fulfillment.repository.OrderRepository;
 import org.openlmis.fulfillment.repository.TransferPropertiesRepository;
+import org.openlmis.fulfillment.repository.custom.PermittedFacilities;
 import org.openlmis.fulfillment.service.referencedata.FacilityReferenceDataService;
 import org.openlmis.fulfillment.service.referencedata.OrderableDto;
 import org.openlmis.fulfillment.service.referencedata.OrderableReferenceDataService;
@@ -157,15 +163,48 @@ public class OrderService {
    * @return created Order.
    */
   public Order createRequisitionLessOrder(OrderDto orderDto, UUID userId) {
+    return createManualOrder(orderDto, userId, OrderType.REQUISITION_LESS);
+  }
+
+  /**
+   * Creates a transfer request: an order in which the requesting facility asks a transfer partner
+   * for stock. It is stored like a requisition-less order (ordered quantities in doses until sent),
+   * but with the {@link OrderType#TRANSFER_REQUEST} type.
+   *
+   * @param orderDto object that order will be created from.
+   * @return created Order.
+   */
+  public Order createTransferRequest(OrderDto orderDto, UUID userId) {
+    return createManualOrder(orderDto, userId, OrderType.TRANSFER_REQUEST);
+  }
+
+  /**
+   * Creates a transfer push: an order in which the supplying facility sends stock to a transfer
+   * partner without a prior request. The order is saved ORDERED, ready to be shipped right away;
+   * unlike the other manual orders its ordered quantities are already in packs.
+   *
+   * @param order new order to save, with its facilities, program, creator and line items set.
+   * @return saved Order.
+   */
+  public Order createTransferPush(Order order) {
+    return saveManualOrder(order, OrderType.TRANSFER_PUSH, ORDERED);
+  }
+
+  private Order createManualOrder(OrderDto orderDto, UUID userId, OrderType type) {
     Order order = Order.newInstance(orderDto,
         new UpdateDetails(userId, dateHelper.getCurrentDateTimeWithSystemZone()));
 
+    return saveManualOrder(order, type, CREATING);
+  }
+
+  private Order saveManualOrder(Order order, OrderType type, OrderStatus status) {
     setOrderCode(order);
-    order.setStatus(CREATING);
+    order.setStatus(status);
+    order.setType(type);
 
     entityManager.persist(order);
 
-    XLOGGER.debug("Created requisition-less order with id: {}", order.getId());
+    XLOGGER.debug("Created {} order with id: {}", type, order.getId());
     return order;
   }
 
@@ -279,10 +318,7 @@ public class OrderService {
       PermissionStrings.Handler handler = permissionService.getPermissionStrings(user.getId());
 
       return orderRepository.searchOrders(
-          params, processingPeriodIds, pageable,
-          handler.getFacilityIds(ORDERS_EDIT, ORDERS_VIEW, SHIPMENTS_EDIT, SHIPMENTS_VIEW),
-          handler.getFacilityIds(PODS_MANAGE, PODS_VIEW)
-      );
+          params, processingPeriodIds, pageable, getPermittedFacilities(handler));
 
     } else {
       return orderRepository.searchOrders(params, processingPeriodIds, pageable);
@@ -298,20 +334,27 @@ public class OrderService {
     UserDto user = authenticationHelper.getCurrentUser();
     PermissionStrings.Handler handler = permissionService.getPermissionStrings(user.getId());
 
+    PermittedFacilities permittedFacilities = getPermittedFacilities(handler);
     NumberOfOrdersData ordersData = new NumberOfOrdersData();
     OrderSearchParams params = new OrderSearchParams();
 
     params.setStatus(Sets.asSet(FULFILLING.name(), ORDERED.name()));
     ordersData.setOrdersToBeExecuted(orderRepository.countOrders(params, null,
-        handler.getFacilityIds(ORDERS_EDIT, ORDERS_VIEW, SHIPMENTS_EDIT, SHIPMENTS_VIEW),
-        handler.getFacilityIds(PODS_MANAGE, PODS_VIEW)));
+        permittedFacilities));
 
     params.setStatus(Sets.asSet(READY_TO_PACK.name(), SHIPPED.name(), IN_ROUTE.name()));
     ordersData.setOrdersToBeReceived(orderRepository.countOrders(params, null,
-        handler.getFacilityIds(ORDERS_EDIT, ORDERS_VIEW, SHIPMENTS_EDIT, SHIPMENTS_VIEW),
-        handler.getFacilityIds(PODS_MANAGE, PODS_VIEW)));
+        permittedFacilities));
 
     return ordersData;
+  }
+
+  private PermittedFacilities getPermittedFacilities(PermissionStrings.Handler handler) {
+    return new PermittedFacilities(
+        handler.getFacilityIds(ORDERS_EDIT, ORDERS_VIEW, SHIPMENTS_EDIT, SHIPMENTS_VIEW),
+        handler.getFacilityIds(PODS_MANAGE, PODS_VIEW),
+        handler.getFacilityIds(TRANSFERS_VIEW, TRANSFERS_SEND),
+        handler.getFacilityIds(TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE));
   }
 
   /**
