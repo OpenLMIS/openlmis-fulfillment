@@ -14,6 +14,7 @@ New functionality added in a backwards-compatible manner:
   * TRANSFERS_REQUEST at the requesting facility creates, edits, sends and deletes transfer requests and lists the partners to request from; TRANSFERS_SEND at the supplying facility lists the partners to send to, ships and cancels transfers; TRANSFERS_RECEIVE at the receiving facility updates and confirms their PODs.
   * Each of these rights also shows the transfers of its own side; TRANSFERS_VIEW shows a facility's transfers on either side, without changing them.
   * GET `/api/orders`, `/api/orders/numberOfOrdersData` and `/api/proofsOfDelivery` list transfers by the transfer rights and other orders by the existing rights. A transfer POD is listed whatever its program.
+  * The order expanded into a shipment, a shipment draft or a POD (`expand=order`, `expand=shipment.order`) carries its `type`, so a client can tell which rights apply.
 
 Bug fixes:
 * [OLMIS-8493](https://openlmis.atlassian.net/browse/OLMIS-8493): DELETE `/api/orders` checks the rights for every order's facility, not only for the first order's.
