@@ -19,6 +19,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.junit.Assert.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
@@ -28,6 +29,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.junit.After;
@@ -39,6 +41,7 @@ import org.openlmis.fulfillment.domain.OrderStatus;
 import org.openlmis.fulfillment.domain.OrderType;
 import org.openlmis.fulfillment.domain.ProofOfDelivery;
 import org.openlmis.fulfillment.domain.Shipment;
+import org.openlmis.fulfillment.domain.VersionEntityReference;
 import org.openlmis.fulfillment.repository.OrderRepository;
 import org.openlmis.fulfillment.repository.ProofOfDeliveryRepository;
 import org.openlmis.fulfillment.repository.ShipmentRepository;
@@ -54,6 +57,7 @@ import org.openlmis.fulfillment.service.referencedata.UserDto;
 import org.openlmis.fulfillment.service.referencedata.UserReferenceDataService;
 import org.openlmis.fulfillment.service.stockmanagement.StockEventStockManagementService;
 import org.openlmis.fulfillment.service.transfer.TransferPartnerService;
+import org.openlmis.fulfillment.testutils.OrderableDataBuilder;
 import org.openlmis.fulfillment.testutils.ProgramDataBuilder;
 import org.openlmis.fulfillment.testutils.UserDataBuilder;
 import org.openlmis.fulfillment.util.AuthenticationHelper;
@@ -144,6 +148,16 @@ public class TransferSendIntegrationTest extends BaseWebIntegrationTest {
         .willReturn(true);
     given(stockEventBuilder.fromShipment(any(Shipment.class)))
         .willReturn(Optional.of(stockEvent));
+    given(orderableReferenceDataService.findByIdentities(anySet())).willAnswer(invocation -> {
+      Set<VersionEntityReference> identities = invocation.getArgument(0);
+      return identities.stream()
+          .map(identity -> new OrderableDataBuilder()
+              .withId(identity.getId())
+              .withVersionNumber(identity.getVersionNumber())
+              .withNetContent(10)
+              .build())
+          .collect(Collectors.toList());
+    });
   }
 
   @After

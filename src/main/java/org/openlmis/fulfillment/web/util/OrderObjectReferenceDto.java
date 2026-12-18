@@ -27,6 +27,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.openlmis.fulfillment.domain.OrderStatus;
+import org.openlmis.fulfillment.domain.OrderType;
 import org.openlmis.fulfillment.service.referencedata.FacilityDto;
 import org.openlmis.fulfillment.service.referencedata.ProcessingPeriodDto;
 import org.openlmis.fulfillment.service.referencedata.ProgramDto;
@@ -56,6 +57,7 @@ public final class OrderObjectReferenceDto extends ObjectReferenceDto {
   private List<StatusChangeDto> statusChanges;
   private UserObjectReferenceDto lastUpdater;
   private ZonedDateTime lastUpdatedDate;
+  private OrderType type;
 
   public OrderObjectReferenceDto(UUID id) {
     this(id, null);

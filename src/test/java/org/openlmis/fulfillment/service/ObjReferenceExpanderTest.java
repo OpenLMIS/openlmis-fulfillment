@@ -29,7 +29,9 @@ import static org.openlmis.fulfillment.i18n.MessageKeys.ERROR_DTO_EXPANSION_ASSI
 import static org.openlmis.fulfillment.i18n.MessageKeys.ERROR_DTO_EXPANSION_CAST;
 import static org.openlmis.fulfillment.i18n.MessageKeys.ERROR_DTO_EXPANSION_HREF;
 
+import java.math.BigDecimal;
 import java.net.URI;
+import java.time.ZonedDateTime;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -43,11 +45,17 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.openlmis.fulfillment.domain.OrderType;
+import org.openlmis.fulfillment.domain.UpdateDetails;
 import org.openlmis.fulfillment.testutils.ExpandedObjectReferenceDto;
 import org.openlmis.fulfillment.testutils.TestDto;
 import org.openlmis.fulfillment.testutils.TestDtoDataBuilder;
 import org.openlmis.fulfillment.web.ValidationException;
+import org.openlmis.fulfillment.web.shipment.ShipmentDto;
+import org.openlmis.fulfillment.web.shipment.ShipmentDtoDataBuilder;
 import org.openlmis.fulfillment.web.util.ObjectReferenceDto;
+import org.openlmis.fulfillment.web.util.OrderDto;
+import org.openlmis.fulfillment.web.util.OrderObjectReferenceDto;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -182,6 +190,24 @@ public class ObjReferenceExpanderTest {
 
     URI value = uriCaptor.getValue();
     assertThat(value.toString(), endsWith("?expand=" + EXPANDED_NESTED_PROPERTY_FIELD));
+  }
+
+  @Test
+  public void shouldExpandOrderTypeIntoOrderReference() {
+    OrderDto order = new OrderDto();
+    order.setType(OrderType.TRANSFER_REQUEST);
+    order.setQuotedCost(BigDecimal.ZERO);
+    order.setUpdateDetails(new UpdateDetails(UUID.randomUUID(), ZonedDateTime.now()));
+
+    when(restTemplate.exchange(any(URI.class), eq(HttpMethod.GET), any(HttpEntity.class),
+        eq(OrderDto.class))).thenReturn(ResponseEntity.ok(order));
+
+    ShipmentDto shipment = new ShipmentDtoDataBuilder()
+        .withOrder(new OrderObjectReferenceDto(UUID.randomUUID(), "http://localhost"))
+        .build();
+    objReferenceExpander.expandDto(shipment, singleton("order"));
+
+    assertEquals(OrderType.TRANSFER_REQUEST, shipment.getOrder().getType());
   }
 
   private void checkOriginalProperties(ObjectReferenceDto actual) {

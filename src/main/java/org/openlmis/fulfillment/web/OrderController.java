@@ -32,7 +32,6 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -625,17 +624,10 @@ public class OrderController extends BaseController {
       throw OrdersNotFoundException.newExceptionWithUuids(errorIds);
     }
 
-    List<UUID> receivingIds = new ArrayList<>();
-    List<UUID> ordersToDeleteIds = new ArrayList<>();
-    foundOrders.forEach(order -> {
-      receivingIds.add(order.getReceivingFacilityId());
-      ordersToDeleteIds.add(order.getId());
-    });
+    permissionService.canDeleteOrders(foundOrders);
 
-    permissionService.canDeleteOrders(receivingIds);
-
-    for (UUID id : ordersToDeleteIds) {
-      orderRepository.deleteById(id);
+    for (Order order : foundOrders) {
+      orderRepository.deleteById(order.getId());
     }
   }
 

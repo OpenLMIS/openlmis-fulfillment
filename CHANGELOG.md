@@ -4,14 +4,21 @@
 New functionality added in a backwards-compatible manner:
 * [OLMIS-8457](https://openlmis.atlassian.net/browse/OLMIS-8457): Stock reallocation and transfer requests between facilities in fulfillment
   * Orders have a new `type`: REQUISITION, REQUISITION_LESS, TRANSFER_REQUEST or TRANSFER_PUSH. Existing orders are REQUISITION when they have an `externalId` and REQUISITION_LESS otherwise.
-  * GET `/api/orders` accepts a repeatable `type` parameter to filter orders by type.
+  * GET `/api/orders` accepts a repeatable `type` parameter to filter orders by type. `requisitionless=true` now matches type REQUISITION_LESS only, so transfers are not listed as requisition-less orders.
   * New `GET /api/transfers/partners` lists the facilities a facility may transfer stock with: both a valid destination and a valid source must exist, with their geo affinity.
   * New `/api/transfers/requests` endpoints create, edit and send transfer requests, and reject facilities that are not transfer partners.
   * The requisition-less order endpoints reject orders of any other type.
   * New `POST /api/transfers/send` pushes stock (lots and quantities in packs) to a transfer partner: in one transaction it creates a TRANSFER_PUSH order, ships it with the issue stock event and creates the POD.
   * GET `/api/proofsOfDelivery` accepts a repeatable `type` parameter to filter by order type.
+* [OLMIS-8493](https://openlmis.atlassian.net/browse/OLMIS-8493): Transfer orders (TRANSFER_REQUEST, TRANSFER_PUSH) are checked against the new transfer rights instead of the order, shipment and POD rights, which now apply to the other orders only. Requires referencedata with the transfer rights.
+  * TRANSFERS_REQUEST at the requesting facility creates, edits, sends and deletes transfer requests and lists the partners to request from; TRANSFERS_SEND at the supplying facility sends stock to a partner, lists the partners to send to, ships and cancels transfers; TRANSFERS_RECEIVE at the receiving facility updates and confirms their PODs.
+  * Each of these rights also shows the transfers of its own side; TRANSFERS_VIEW shows a facility's transfers on either side, without changing them.
+  * GET `/api/orders`, `/api/orders/numberOfOrdersData` and `/api/proofsOfDelivery` list transfers by the transfer rights and other orders by the existing rights. A transfer POD is listed whatever its program.
+  * The order expanded into a shipment, a shipment draft or a POD (`expand=order`, `expand=shipment.order`) carries its `type`, so a client can tell which rights apply.
 
 Bug fixes:
+* [OLMIS-8493](https://openlmis.atlassian.net/browse/OLMIS-8493): DELETE `/api/orders` checks the rights for every order's facility, not only for the first order's.
+* [OLMIS-8493](https://openlmis.atlassian.net/browse/OLMIS-8493): PUT `/api/shipmentDrafts/{id}` returns 400 when the body names another order than the existing draft's. The rights were checked on the order in the body, and the draft was then moved to that order.
 * [OLMIS-8406](https://openlmis.atlassian.net/browse/OLMIS-8406): GET `/api/proofsOfDelivery` now pages identifiers in the database rather than loading every matching row and paging in memory (`HHH000104`). An unsorted search is now ordered by identifier, where before it had no order at all.
 
 9.4.2 / 2026-10-16

@@ -24,16 +24,20 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.openlmis.fulfillment.i18n.MessageKeys.PERMISSION_MISSING;
+import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_DUPLICATE_LINE_ITEM;
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_INVALID_PAIR;
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_INVALID_QUANTITY;
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_NOTHING_TO_SEND;
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_NOT_TRANSFER_REQUEST;
+import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_ORDERABLE_NOT_FOUND;
+import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_QUANTITY_TOO_LARGE;
 import static org.openlmis.fulfillment.i18n.MessageKeys.TRANSFER_REQUIRED_FIELD;
-import static org.openlmis.fulfillment.service.PermissionService.ORDER_CREATE;
-import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_EDIT;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_REQUEST;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_SEND;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
 import guru.nidi.ramltester.junit.RamlMatchers;
@@ -42,7 +46,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
@@ -50,12 +56,14 @@ import org.openlmis.fulfillment.OrderDataBuilder;
 import org.openlmis.fulfillment.domain.Order;
 import org.openlmis.fulfillment.domain.OrderStatus;
 import org.openlmis.fulfillment.domain.OrderType;
+import org.openlmis.fulfillment.domain.VersionEntityReference;
 import org.openlmis.fulfillment.repository.OrderRepository;
 import org.openlmis.fulfillment.service.ExternalApiException;
 import org.openlmis.fulfillment.service.OrderService;
 import org.openlmis.fulfillment.service.PermissionService;
 import org.openlmis.fulfillment.service.referencedata.FacilityDto;
 import org.openlmis.fulfillment.service.referencedata.FacilityReferenceDataService;
+import org.openlmis.fulfillment.service.referencedata.OrderableReferenceDataService;
 import org.openlmis.fulfillment.service.referencedata.ProgramDto;
 import org.openlmis.fulfillment.service.referencedata.ProgramReferenceDataService;
 import org.openlmis.fulfillment.service.referencedata.UserDto;
@@ -113,6 +121,9 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   @MockBean
   private ProgramReferenceDataService programService;
 
+  @MockBean
+  private OrderableReferenceDataService orderableService;
+
   private final UserDto user = new UserDataBuilder().withId(INITIAL_USER_ID).build();
 
   private FacilityDto requesting;
@@ -135,6 +146,17 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
     when(facilityService.findOne(supplying.getId())).thenReturn(supplying);
     when(facilityService.findByIds(anySet())).thenReturn(Arrays.asList(requesting, supplying));
     when(programService.findOne(program.getId())).thenReturn(program);
+    // every requested orderable exists, with 10 doses per pack
+    when(orderableService.findByIdentities(anySet())).thenAnswer(invocation -> {
+      Set<VersionEntityReference> identities = invocation.getArgument(0);
+      return identities.stream()
+          .map(identity -> new OrderableDataBuilder()
+              .withId(identity.getId())
+              .withVersionNumber(identity.getVersionNumber())
+              .withNetContent(10)
+              .build())
+          .collect(Collectors.toList());
+    });
 
     transferRequest = new OrderDataBuilder()
         .withType(OrderType.TRANSFER_REQUEST)
@@ -185,7 +207,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
 
   @Test
   public void shouldRejectTransferPartnersWhenUserHasNoRight() {
-    doThrow(new MissingPermissionException(ORDER_CREATE))
+    doThrow(new MissingPermissionException(TRANSFERS_REQUEST))
         .when(permissionService)
         .canViewTransferPartners(requesting.getId(), TransferDirection.REQUEST);
 
@@ -245,7 +267,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
     assertThat(type, is(OrderType.TRANSFER_REQUEST.name()));
     assertThat(RAML_ASSERT_MESSAGE, restAssured.getLastReport(), RamlMatchers.hasNoViolations());
 
-    verify(permissionService).canCreateTransferRequest(requesting.getId());
+    verify(permissionService).canRequestTransfer(requesting.getId());
     verify(transferPartnerService)
         .isValidPair(supplying.getId(), requesting.getId(), program.getId());
 
@@ -303,8 +325,8 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
 
   @Test
   public void shouldRejectTransferRequestWhenUserHasNoRight() {
-    doThrow(new MissingPermissionException(ORDER_CREATE))
-        .when(permissionService).canCreateTransferRequest(requesting.getId());
+    doThrow(new MissingPermissionException(TRANSFERS_REQUEST))
+        .when(permissionService).canRequestTransfer(requesting.getId());
 
     restAssured.given()
         .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
@@ -335,11 +357,54 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
         .then()
         .statusCode(200);
 
-    verify(permissionService).canCreateTransferRequest(requesting.getId());
+    verify(permissionService).canRequestTransfer(requesting.getId());
     verify(transferPartnerService)
         .isValidPair(supplying.getId(), requesting.getId(), program.getId());
     verify(orderService)
         .updateOrder(eq(transferRequest.getId()), any(OrderDto.class), eq(user.getId()));
+    assertThat(RAML_ASSERT_MESSAGE, restAssured.getLastReport(), RamlMatchers.hasNoViolations());
+  }
+
+  @Test
+  public void shouldCheckRightAndPairOnSavedTransferRequestWhenUpdating() {
+    givenBodyWithOtherFacilities();
+    given(orderService.updateOrder(eq(transferRequest.getId()), any(OrderDto.class),
+        eq(user.getId()))).willReturn(transferRequest);
+
+    restAssured.given()
+        .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
+        .contentType(APPLICATION_JSON_VALUE)
+        .pathParam(ID, transferRequest.getId())
+        .body(transferRequestDto)
+        .when()
+        .put(REQUEST_URL)
+        .then()
+        .statusCode(200);
+
+    verifyCheckedOnSavedTransferRequest();
+    assertThat(RAML_ASSERT_MESSAGE, restAssured.getLastReport(), RamlMatchers.hasNoViolations());
+  }
+
+  @Test
+  public void shouldRejectTransferRequestUpdateWhenUserHasNoRight() {
+    givenBodyWithOtherFacilities();
+    doThrow(new MissingPermissionException(TRANSFERS_REQUEST))
+        .when(permissionService).canRequestTransfer(requesting.getId());
+
+    String messageKey = restAssured.given()
+        .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
+        .contentType(APPLICATION_JSON_VALUE)
+        .pathParam(ID, transferRequest.getId())
+        .body(transferRequestDto)
+        .when()
+        .put(REQUEST_URL)
+        .then()
+        .statusCode(403)
+        .extract().path(MESSAGE_KEY);
+
+    assertThat(messageKey, is(equalTo(PERMISSION_MISSING)));
+    verify(transferPartnerService, never()).isValidPair(any(), any(), any());
+    verify(orderService, never()).updateOrder(any(), any(), any());
     assertThat(RAML_ASSERT_MESSAGE, restAssured.getLastReport(), RamlMatchers.hasNoViolations());
   }
 
@@ -427,6 +492,52 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   }
 
   @Test
+  public void shouldCheckRightAndPairOnSavedTransferRequestWhenSending() {
+    givenBodyWithOtherFacilities();
+    transferRequestDto.setOrderLineItems(Collections.singletonList(lineItem(10L)));
+    given(orderService.updateOrder(eq(transferRequest.getId()), any(OrderDto.class),
+        eq(user.getId()))).willReturn(transferRequest);
+
+    restAssured.given()
+        .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
+        .contentType(APPLICATION_JSON_VALUE)
+        .pathParam(ID, transferRequest.getId())
+        .body(transferRequestDto)
+        .when()
+        .put(SEND_URL)
+        .then()
+        .statusCode(200);
+
+    verifyCheckedOnSavedTransferRequest();
+    assertThat(RAML_ASSERT_MESSAGE, restAssured.getLastReport(), RamlMatchers.hasNoViolations());
+  }
+
+  @Test
+  public void shouldRejectTransferRequestSendWhenUserHasNoRight() {
+    transferRequestDto.setOrderLineItems(Collections.singletonList(lineItem(10L)));
+    givenBodyWithOtherFacilities();
+    doThrow(new MissingPermissionException(TRANSFERS_REQUEST))
+        .when(permissionService).canRequestTransfer(requesting.getId());
+
+    String messageKey = restAssured.given()
+        .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
+        .contentType(APPLICATION_JSON_VALUE)
+        .pathParam(ID, transferRequest.getId())
+        .body(transferRequestDto)
+        .when()
+        .put(SEND_URL)
+        .then()
+        .statusCode(403)
+        .extract().path(MESSAGE_KEY);
+
+    assertThat(messageKey, is(equalTo(PERMISSION_MISSING)));
+    verify(transferPartnerService, never()).isValidPair(any(), any(), any());
+    verify(orderService, never()).updateOrder(any(), any(), any());
+    verify(orderRepository, never()).save(any(Order.class));
+    assertThat(RAML_ASSERT_MESSAGE, restAssured.getLastReport(), RamlMatchers.hasNoViolations());
+  }
+
+  @Test
   public void shouldNotSendTransferRequestWhenPairIsNoLongerValid() {
     given(transferPartnerService
         .isValidPair(supplying.getId(), requesting.getId(), program.getId()))
@@ -508,19 +619,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
 
   @Test
   public void shouldSendTransfer() {
-    // the order is pushed from the supplying facility to the requesting (receiving) one
-    Order pushed = new OrderDataBuilder()
-        .withType(OrderType.TRANSFER_PUSH)
-        .withExternalId(null)
-        .withStatus(OrderStatus.SHIPPED)
-        .withProcessingPeriodId(null)
-        .withProgramId(program.getId())
-        .withSupplyingFacilityId(supplying.getId())
-        .withFacilityId(requesting.getId())
-        .withRequestingFacilityId(requesting.getId())
-        .withReceivingFacilityId(requesting.getId())
-        .withoutLineItems()
-        .build();
+    Order pushed = pushedOrder();
     TransferSendDto transfer = transferSend(5L);
     given(transferSendService.send(any(TransferSendDto.class), eq(user.getId())))
         .willReturn(pushed);
@@ -552,7 +651,7 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
 
   @Test
   public void shouldNotSendTransferWhenUserHasNoShipmentsEditRight() {
-    doThrow(new MissingPermissionException(SHIPMENTS_EDIT))
+    doThrow(new MissingPermissionException(TRANSFERS_SEND))
         .when(permissionService).canSendTransfer(supplying.getId());
 
     String messageKey = postTransferSend(transferSend(5L), 403);
@@ -670,6 +769,94 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
   }
 
   @Test
+  public void shouldSendTransferWithSameOrderableInDifferentLots() {
+    TransferSendDto transfer = transferSend(5L);
+    TransferSendDto.LineItem first = transfer.getLineItems().get(0);
+    transfer.getLineItems().add(
+        new TransferSendDto.LineItem(first.getOrderable(), UUID.randomUUID(), 3L));
+    given(transferSendService.send(any(TransferSendDto.class), eq(user.getId())))
+        .willReturn(pushedOrder());
+
+    postTransferSend(transfer, 201);
+
+    verify(transferSendService).send(any(TransferSendDto.class), eq(user.getId()));
+  }
+
+  @Test
+  public void shouldNotSendTransferWithDuplicateOrderableAndLot() {
+    TransferSendDto transfer = transferSend(5L);
+    TransferSendDto.LineItem first = transfer.getLineItems().get(0);
+    transfer.getLineItems().add(
+        new TransferSendDto.LineItem(first.getOrderable(), first.getLotId(), 3L));
+
+    String messageKey = postTransferSend(transfer, 400);
+
+    assertThat(messageKey, is(TRANSFER_DUPLICATE_LINE_ITEM));
+    verify(transferSendService, never()).send(any(), any());
+  }
+
+  @Test
+  public void shouldNotSendTransferWithDuplicateOrderableWithoutLot() {
+    TransferSendDto transfer = transferSend(5L);
+    TransferSendDto.LineItem first = transfer.getLineItems().get(0);
+    first.setLotId(null);
+    transfer.getLineItems().add(new TransferSendDto.LineItem(first.getOrderable(), null, 3L));
+
+    String messageKey = postTransferSend(transfer, 400);
+
+    assertThat(messageKey, is(TRANSFER_DUPLICATE_LINE_ITEM));
+    verify(transferSendService, never()).send(any(), any());
+  }
+
+  @Test
+  public void shouldNotSendTransferWhenOrderableIsNotFound() {
+    when(orderableService.findByIdentities(anySet())).thenReturn(Collections.emptyList());
+
+    String messageKey = postTransferSend(transferSend(5L), 400);
+
+    assertThat(messageKey, is(TRANSFER_ORDERABLE_NOT_FOUND));
+    verify(transferSendService, never()).send(any(), any());
+  }
+
+  @Test
+  public void shouldNotSendTransferWhenQuantityInDosesExceedsInteger() {
+    // 10 doses per pack, so this is just over Integer.MAX_VALUE doses
+    String messageKey = postTransferSend(transferSend(Integer.MAX_VALUE / 10L + 1), 400);
+
+    assertThat(messageKey, is(TRANSFER_QUANTITY_TOO_LARGE));
+    verify(transferSendService, never()).send(any(), any());
+  }
+
+  @Test
+  public void shouldNotSendTransferWhenQuantityExceedsIntegerAndNetContentIsZero() {
+    when(orderableService.findByIdentities(anySet())).thenAnswer(invocation -> {
+      Set<VersionEntityReference> identities = invocation.getArgument(0);
+      return identities.stream()
+          .map(identity -> new OrderableDataBuilder()
+              .withId(identity.getId())
+              .withVersionNumber(identity.getVersionNumber())
+              .withNetContent(0)
+              .build())
+          .collect(Collectors.toList());
+    });
+
+    String messageKey = postTransferSend(transferSend(Integer.MAX_VALUE + 1L), 400);
+
+    assertThat(messageKey, is(TRANSFER_QUANTITY_TOO_LARGE));
+    verify(transferSendService, never()).send(any(), any());
+  }
+
+  @Test
+  public void shouldSendTransferWithLargestQuantityInDosesThatFitsInteger() {
+    given(transferSendService.send(any(TransferSendDto.class), eq(user.getId())))
+        .willReturn(pushedOrder());
+
+    postTransferSend(transferSend(Integer.MAX_VALUE / 10L), 201);
+
+    verify(transferSendService).send(any(TransferSendDto.class), eq(user.getId()));
+  }
+
+  @Test
   public void shouldReturnStockManagementErrorWhenStockEventIsRejected() {
     LocalizedMessageDto stockError = new LocalizedMessageDto();
     stockError.setMessageKey("stockmanagement.error.event.debit.quantity.exceed.soh");
@@ -705,11 +892,44 @@ public class TransferControllerIntegrationTest extends BaseWebIntegrationTest {
     return messageKey;
   }
 
+  private Order pushedOrder() {
+    return new OrderDataBuilder()
+        .withType(OrderType.TRANSFER_PUSH)
+        .withExternalId(null)
+        .withStatus(OrderStatus.SHIPPED)
+        .withProcessingPeriodId(null)
+        .withProgramId(program.getId())
+        .withSupplyingFacilityId(supplying.getId())
+        .withFacilityId(requesting.getId())
+        .withRequestingFacilityId(requesting.getId())
+        .withReceivingFacilityId(requesting.getId())
+        .withoutLineItems()
+        .build();
+  }
+
   private TransferSendDto transferSend(Long quantity) {
     TransferSendDto.LineItem lineItem = new TransferSendDto.LineItem(
         new VersionIdentityDto(UUID.randomUUID(), 1L), UUID.randomUUID(), quantity);
     return new TransferSendDto(program.getId(), supplying.getId(), requesting.getId(), null,
         new ArrayList<>(Collections.singletonList(lineItem)), null);
+  }
+
+  // the body names other facilities; the checks must still use the saved transfer request
+  private void givenBodyWithOtherFacilities() {
+    FacilityDto other = new FacilityDataBuilder().withName("Other")
+        .withSupportedPrograms(Collections.singletonList(program)).build();
+    transferRequestDto.setRequestingFacility(other);
+    transferRequestDto.setFacility(other);
+    transferRequestDto.setReceivingFacility(other);
+    transferRequestDto.setSupplyingFacility(requesting);
+  }
+
+  private void verifyCheckedOnSavedTransferRequest() {
+    verify(permissionService).canRequestTransfer(requesting.getId());
+    verify(permissionService, times(1)).canRequestTransfer(any());
+    verify(transferPartnerService)
+        .isValidPair(supplying.getId(), requesting.getId(), program.getId());
+    verify(transferPartnerService, times(1)).isValidPair(any(), any(), any());
   }
 
   private OrderLineItemDto lineItem(Long orderedQuantity) {

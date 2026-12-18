@@ -37,6 +37,10 @@ import static org.openlmis.fulfillment.service.PermissionService.PODS_MANAGE;
 import static org.openlmis.fulfillment.service.PermissionService.PODS_VIEW;
 import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_EDIT;
 import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_VIEW;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_RECEIVE;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_REQUEST;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_SEND;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_VIEW;
 
 import com.google.common.collect.Sets;
 import java.math.BigDecimal;
@@ -77,6 +81,7 @@ import org.openlmis.fulfillment.extension.point.OrderNumberGenerator;
 import org.openlmis.fulfillment.repository.OrderNumberConfigurationRepository;
 import org.openlmis.fulfillment.repository.OrderRepository;
 import org.openlmis.fulfillment.repository.TransferPropertiesRepository;
+import org.openlmis.fulfillment.repository.custom.PermittedFacilities;
 import org.openlmis.fulfillment.service.referencedata.FacilityDto;
 import org.openlmis.fulfillment.service.referencedata.FacilityReferenceDataService;
 import org.openlmis.fulfillment.service.referencedata.OrderableDto;
@@ -250,6 +255,15 @@ public class OrderServiceTest {
         .thenReturn(newHashSet(order.getSupplyingFacilityId()));
     when(handler.getFacilityIds(PODS_MANAGE, PODS_VIEW))
         .thenReturn(newHashSet(order.getRequestingFacilityId()));
+    UUID transferSupplying = UUID.randomUUID();
+    when(handler.getFacilityIds(TRANSFERS_VIEW, TRANSFERS_SEND))
+        .thenReturn(newHashSet(transferSupplying));
+    UUID transferRequesting = UUID.randomUUID();
+    when(handler.getFacilityIds(TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE))
+        .thenReturn(newHashSet(transferRequesting));
+    PermittedFacilities permitted = new PermittedFacilities(
+        newHashSet(order.getSupplyingFacilityId()), newHashSet(order.getRequestingFacilityId()),
+        newHashSet(transferSupplying), newHashSet(transferRequesting));
 
     OrderSearchParams toBeExecutedOrdersParams = new OrderSearchParams();
     Set<String> toBeExecutedOrdersStatuses = newHashSet("FULFILLING", "ORDERED");
@@ -258,19 +272,18 @@ public class OrderServiceTest {
     Set<String> toBeReceivedOrdersStatuses = newHashSet("READY_TO_PACK", "SHIPPED", "IN_ROUTE");
     toBeReceivedOrdersParams.setStatus(toBeReceivedOrdersStatuses);
 
-    when(orderRepository.countOrders(toBeExecutedOrdersParams, null,
-        newHashSet(order.getSupplyingFacilityId()),
-        newHashSet(order.getRequestingFacilityId())))
+    when(orderRepository.countOrders(toBeExecutedOrdersParams, null, permitted))
         .thenReturn(100L);
-    when(orderRepository.countOrders(toBeReceivedOrdersParams, null,
-        newHashSet(order.getSupplyingFacilityId()),
-        newHashSet(order.getRequestingFacilityId())))
+    when(orderRepository.countOrders(toBeReceivedOrdersParams, null, permitted))
         .thenReturn(200L);
 
     NumberOfOrdersData result = orderService.getOrdersData();
 
     assertEquals(Long.valueOf(100L), result.getOrdersToBeExecuted());
     assertEquals(Long.valueOf(200L), result.getOrdersToBeReceived());
+    // every facility lookup is a call to the reference data service
+    verify(handler).getFacilityIds(TRANSFERS_VIEW, TRANSFERS_SEND);
+    verify(handler).getFacilityIds(TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE);
   }
 
   @Test
@@ -283,6 +296,12 @@ public class OrderServiceTest {
         .thenReturn(newHashSet(order.getSupplyingFacilityId()));
     when(handler.getFacilityIds(PODS_MANAGE, PODS_VIEW))
         .thenReturn(newHashSet(order.getRequestingFacilityId()));
+    UUID transferSupplying = UUID.randomUUID();
+    when(handler.getFacilityIds(TRANSFERS_VIEW, TRANSFERS_SEND))
+        .thenReturn(newHashSet(transferSupplying));
+    UUID transferRequesting = UUID.randomUUID();
+    when(handler.getFacilityIds(TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE))
+        .thenReturn(newHashSet(transferRequesting));
 
     when(permissionService.getPermissionStrings(user.getId())).thenReturn(handler);
 
@@ -292,9 +311,10 @@ public class OrderServiceTest {
         null, null
     );
     when(orderRepository.searchOrders(
-        params, asSet(order.getProcessingPeriodId()),
-        pageable, newHashSet(order.getSupplyingFacilityId()),
-        newHashSet(order.getRequestingFacilityId())))
+        params, asSet(order.getProcessingPeriodId()), pageable, new PermittedFacilities(
+            newHashSet(order.getSupplyingFacilityId()),
+            newHashSet(order.getRequestingFacilityId()),
+            newHashSet(transferSupplying), newHashSet(transferRequesting))))
         .thenReturn(new PageImpl<>(Collections.singletonList(order), pageable, 1));
 
     when(authenticationHelper.getCurrentUser()).thenReturn(user);
@@ -309,7 +329,7 @@ public class OrderServiceTest {
     assertEquals(receivedOrders.getContent().get(0).getProgramId(), order.getProgramId());
 
     verify(orderRepository, atLeastOnce())
-        .searchOrders(anyObject(), anyObject(), anyObject(), anySet(), anySet());
+        .searchOrders(anyObject(), anyObject(), anyObject(), any(PermittedFacilities.class));
   }
 
   @Test
@@ -378,7 +398,7 @@ public class OrderServiceTest {
 
     assertEquals(0, receivedOrders.getContent().size());
     verify(orderRepository, never())
-        .searchOrders(anyObject(), anyObject(), anyObject(), anyObject(), anyObject());
+        .searchOrders(anyObject(), anyObject(), anyObject(), any(PermittedFacilities.class));
   }
 
   @Test
@@ -398,7 +418,7 @@ public class OrderServiceTest {
 
     assertEquals(0, receivedOrders.getContent().size());
     verify(orderRepository, never())
-        .searchOrders(anyObject(), anyObject(), anyObject(), anyObject(), anyObject());
+        .searchOrders(anyObject(), anyObject(), anyObject(), any(PermittedFacilities.class));
   }
 
   @Test

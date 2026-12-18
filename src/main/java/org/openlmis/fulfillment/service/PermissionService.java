@@ -19,7 +19,9 @@ import static org.apache.commons.lang.BooleanUtils.isTrue;
 import static org.apache.commons.lang3.StringUtils.startsWith;
 import static org.openlmis.fulfillment.i18n.MessageKeys.ORDER_NOT_FOUND;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import javax.validation.constraints.NotNull;
 import org.openlmis.fulfillment.domain.Order;
@@ -57,6 +59,10 @@ public class PermissionService {
   public static final String ORDER_CREATE = "ORDER_CREATE";
   public static final String SHIPMENTS_VIEW = "SHIPMENTS_VIEW";
   public static final String SHIPMENTS_EDIT = "SHIPMENTS_EDIT";
+  public static final String TRANSFERS_VIEW = "TRANSFERS_VIEW";
+  public static final String TRANSFERS_REQUEST = "TRANSFERS_REQUEST";
+  public static final String TRANSFERS_SEND = "TRANSFERS_SEND";
+  public static final String TRANSFERS_RECEIVE = "TRANSFERS_RECEIVE";
   static final String SYSTEM_SETTINGS_MANAGE = "SYSTEM_SETTINGS_MANAGE";
 
   @Autowired
@@ -85,6 +91,11 @@ public class PermissionService {
    * Checks if user has permission to manage PoD.
    */
   public void canManagePod(ProofOfDelivery proofOfDelivery) {
+    if (proofOfDelivery.getShipment().getOrder().isTransfer()) {
+      checkPermission(TRANSFERS_RECEIVE, proofOfDelivery.getReceivingFacilityId());
+      return;
+    }
+
     checkPermission(
         PODS_MANAGE, proofOfDelivery.getReceivingFacilityId(), proofOfDelivery.getProgramId()
     );
@@ -96,6 +107,12 @@ public class PermissionService {
   public void canViewPod(ProofOfDelivery proofOfDelivery) {
     UUID receivingFacilityId = proofOfDelivery.getReceivingFacilityId();
     UUID supplyingFacilityId = proofOfDelivery.getSupplyingFacilityId();
+
+    if (proofOfDelivery.getShipment().getOrder().isTransfer()) {
+      checkCanViewTransfer(receivingFacilityId, supplyingFacilityId);
+      return;
+    }
+
     UUID programId = proofOfDelivery.getProgramId();
 
     if (hasPermission(PODS_MANAGE, receivingFacilityId, programId)
@@ -115,6 +132,11 @@ public class PermissionService {
    * Checks if user has permission to view order.
    */
   public void canViewOrder(Order order) {
+    if (order.isTransfer()) {
+      checkCanViewTransfer(order);
+      return;
+    }
+
     UUID requestingFacilityId = order.getRequestingFacilityId();
     UUID supplyingFacilityId = order.getSupplyingFacilityId();
     UUID programId = order.getProgramId();
@@ -148,7 +170,8 @@ public class PermissionService {
   }
 
   public void canCancelOrder(Order order) {
-    checkPermission(ORDERS_EDIT, order.getSupplyingFacilityId());
+    checkPermission(order.isTransfer() ? TRANSFERS_SEND : ORDERS_EDIT,
+        order.getSupplyingFacilityId());
   }
 
   public void canCreateOrder(OrderDto order) {
@@ -160,12 +183,13 @@ public class PermissionService {
   }
 
   /**
-   * Checks if user can create or edit a transfer request on behalf of the requesting facility.
+   * Checks if user can create, edit, send or delete a transfer request on behalf of the
+   * requesting facility.
    *
    * @param requestingFacilityId id of the facility that requests stock
    */
-  public void canCreateTransferRequest(UUID requestingFacilityId) {
-    checkPermission(ORDER_CREATE, requestingFacilityId);
+  public void canRequestTransfer(UUID requestingFacilityId) {
+    checkPermission(TRANSFERS_REQUEST, requestingFacilityId);
   }
 
   /**
@@ -174,35 +198,46 @@ public class PermissionService {
    * @param supplyingFacilityId id of the facility that sends stock
    */
   public void canSendTransfer(UUID supplyingFacilityId) {
-    checkPermission(SHIPMENTS_EDIT, supplyingFacilityId);
+    checkPermission(TRANSFERS_SEND, supplyingFacilityId);
   }
 
   /**
    * Checks if user can look up transfer partners of the given facility. Requesting needs
-   * ORDER_CREATE, sending needs SHIPMENTS_EDIT on that facility.
+   * TRANSFERS_REQUEST, sending needs TRANSFERS_SEND on that facility.
    *
    * @param facilityId id of the facility asking for partners
    * @param direction  side of the transfer the facility is on
    */
   public void canViewTransferPartners(UUID facilityId, TransferDirection direction) {
     checkPermission(
-        TransferDirection.SEND == direction ? SHIPMENTS_EDIT : ORDER_CREATE, facilityId);
+        TransferDirection.SEND == direction ? TRANSFERS_SEND : TRANSFERS_REQUEST, facilityId);
   }
 
   /**
-   * Delete orders.
+   * Checks if user can delete each of the given orders: a transfer request on behalf of its
+   * requesting facility, any other order on behalf of its receiving facility. Each facility is
+   * checked once, as every check is a call to the reference data service.
    *
-   * @param ids ids of orders to be checked
+   * @param orders orders to be checked
    */
-  public void canDeleteOrders(List<UUID> ids) {
-    for (UUID id : ids) {
-      if (hasPermission(ORDER_CREATE, id)
-          || hasPermission(ORDERS_DELETE, id)) {
-        return;
+  public void canDeleteOrders(List<Order> orders) {
+    Set<UUID> receivingFacilityIds = new LinkedHashSet<>();
+    Set<UUID> transferRequestingFacilityIds = new LinkedHashSet<>();
+    for (Order order : orders) {
+      if (order.isTransfer()) {
+        transferRequestingFacilityIds.add(order.getRequestingFacilityId());
+      } else {
+        receivingFacilityIds.add(order.getReceivingFacilityId());
       }
-
-      throw new MissingPermissionException(ORDER_CREATE, ORDERS_DELETE);
     }
+
+    for (UUID receivingFacilityId : receivingFacilityIds) {
+      if (!hasPermission(ORDER_CREATE, receivingFacilityId)
+          && !hasPermission(ORDERS_DELETE, receivingFacilityId)) {
+        throw new MissingPermissionException(ORDER_CREATE, ORDERS_DELETE);
+      }
+    }
+    transferRequestingFacilityIds.forEach(this::canRequestTransfer);
   }
 
   /**
@@ -220,6 +255,11 @@ public class PermissionService {
    * @param order an order associated with shipment
    */
   public void canViewShipment(@NotNull Order order) {
+    if (order.isTransfer()) {
+      checkCanViewTransfer(order);
+      return;
+    }
+
     if (hasPermission(SHIPMENTS_VIEW, order.getSupplyingFacilityId())
         || hasPermission(SHIPMENTS_EDIT, order.getSupplyingFacilityId())) {
       return;
@@ -243,6 +283,11 @@ public class PermissionService {
    * @param order an order associated with draft
    */
   public void canViewShipmentDraft(@NotNull Order order) {
+    if (order.isTransfer()) {
+      checkCanViewTransfer(order);
+      return;
+    }
+
     if (hasPermission(SHIPMENTS_VIEW, order.getSupplyingFacilityId())
         || hasPermission(SHIPMENTS_EDIT, order.getSupplyingFacilityId())) {
       return;
@@ -275,7 +320,7 @@ public class PermissionService {
    * @param shipmentDraft a shipment dto
    */
   public void canEditShipmentDraft(@NotNull ShipmentDraft shipmentDraft) {
-    checkPermission(SHIPMENTS_EDIT, shipmentDraft.getOrder().getSupplyingFacilityId());
+    checkShipmentEdit(shipmentDraft.getOrder());
   }
 
   public PermissionStrings.Handler getPermissionStrings(UUID userId) {
@@ -286,7 +331,34 @@ public class PermissionService {
     Order order = orderRepository.findById(orderDto.getId())
         .orElseThrow(() -> new ValidationException(ORDER_NOT_FOUND, orderDto.getId().toString()));
 
-    checkPermission(SHIPMENTS_EDIT, order.getSupplyingFacilityId());
+    checkShipmentEdit(order);
+  }
+
+  private void checkShipmentEdit(Order order) {
+    checkPermission(order.isTransfer() ? TRANSFERS_SEND : SHIPMENTS_EDIT,
+        order.getSupplyingFacilityId());
+  }
+
+  private void checkCanViewTransfer(Order order) {
+    checkCanViewTransfer(order.getRequestingFacilityId(), order.getSupplyingFacilityId());
+  }
+
+  /**
+   * Transfer rights are fulfillment rights, granted per facility without a program, so they are
+   * checked in the warehouse form. Each action right lets its holder view the transfers on its own
+   * side; TRANSFERS_VIEW does on either side.
+   */
+  private void checkCanViewTransfer(UUID requestingFacilityId, UUID supplyingFacilityId) {
+    if (hasPermission(TRANSFERS_VIEW, requestingFacilityId)
+        || hasPermission(TRANSFERS_REQUEST, requestingFacilityId)
+        || hasPermission(TRANSFERS_RECEIVE, requestingFacilityId)
+        || hasPermission(TRANSFERS_VIEW, supplyingFacilityId)
+        || hasPermission(TRANSFERS_SEND, supplyingFacilityId)) {
+      return;
+    }
+
+    throw new MissingPermissionException(
+        TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_SEND, TRANSFERS_RECEIVE);
   }
 
   private void checkPermission(String rightName, UUID facility, UUID program) {

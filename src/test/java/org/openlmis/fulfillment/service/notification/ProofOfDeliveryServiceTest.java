@@ -23,10 +23,15 @@ import static org.hamcrest.core.IsCollectionContaining.hasItems;
 import static org.javers.common.collections.Sets.asSet;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.Matchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.openlmis.fulfillment.service.PermissionService.PODS_MANAGE;
 import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_EDIT;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_RECEIVE;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_REQUEST;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_SEND;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_VIEW;
 
 import java.util.UUID;
 import org.junit.Before;
@@ -86,7 +91,7 @@ public class ProofOfDeliveryServiceTest {
         .thenReturn(null);
     when(proofOfDeliveryRepository.search(
         eq(null), eq(null), eq(null), eq(emptySet()), eq(emptySet()), eq(emptySet()),
-        eq(pageable)))
+        eq(emptySet()), eq(emptySet()), eq(pageable)))
         .thenReturn(Pagination.getPage(singletonList(proofOfDelivery), pageable, 1));
 
     Page<ProofOfDelivery> result = proofOfDeliveryService.search(null, null, null, pageable);
@@ -100,7 +105,7 @@ public class ProofOfDeliveryServiceTest {
         .thenReturn(null);
     when(proofOfDeliveryRepository.search(
         eq(shipmentId), eq(null), eq(null), eq(emptySet()), eq(emptySet()), eq(emptySet()),
-        eq(pageable)))
+        eq(emptySet()), eq(emptySet()), eq(pageable)))
         .thenReturn(Pagination.getPage(singletonList(proofOfDelivery), pageable, 1));
 
     Page<ProofOfDelivery> result = proofOfDeliveryService.search(shipmentId, null, null, pageable);
@@ -114,7 +119,7 @@ public class ProofOfDeliveryServiceTest {
         .thenReturn(null);
     when(proofOfDeliveryRepository.search(
         eq(null), eq(orderId), eq(null), eq(emptySet()), eq(emptySet()), eq(emptySet()),
-        eq(pageable)))
+        eq(emptySet()), eq(emptySet()), eq(pageable)))
         .thenReturn(Pagination.getPage(singletonList(proofOfDelivery), pageable, 1));
 
     Page<ProofOfDelivery> result = proofOfDeliveryService.search(null, orderId, null, pageable);
@@ -152,6 +157,8 @@ public class ProofOfDeliveryServiceTest {
         eq(singleton(proofOfDelivery.getReceivingFacilityId())),
         eq(singleton(proofOfDelivery.getSupplyingFacilityId())),
         eq(singleton(proofOfDelivery.getProgramId())),
+        eq(emptySet()),
+        eq(emptySet()),
         eq(pageable)))
         .thenReturn(Pagination.getPage(singletonList(proofOfDelivery), pageable, 1));
 
@@ -177,6 +184,8 @@ public class ProofOfDeliveryServiceTest {
         eq(singleton(proofOfDelivery.getReceivingFacilityId())),
         eq(singleton(proofOfDelivery.getSupplyingFacilityId())),
         eq(singleton(proofOfDelivery.getProgramId())),
+        eq(emptySet()),
+        eq(emptySet()),
         eq(pageable)))
         .thenReturn(Pagination.getPage(singletonList(proofOfDelivery), pageable, 1));
 
@@ -205,6 +214,8 @@ public class ProofOfDeliveryServiceTest {
         eq(singleton(proofOfDelivery.getReceivingFacilityId())),
         eq(singleton(proofOfDelivery.getSupplyingFacilityId())),
         eq(emptySet()),
+        eq(emptySet()),
+        eq(emptySet()),
         eq(pageable)))
         .thenReturn(Pagination.getPage(singletonList(proofOfDelivery), pageable, 1));
 
@@ -212,5 +223,41 @@ public class ProofOfDeliveryServiceTest {
         proofOfDeliveryService.search(orderId, shipmentId, null, pageable);
 
     assertThat(result.getContent(), hasItems(proofOfDelivery));
+  }
+
+  @Test
+  public void shouldSearchTransferProofsOfDeliveryByTransferRights() {
+    UUID receiving = UUID.randomUUID();
+    UUID requesting = UUID.randomUUID();
+    UUID sending = UUID.randomUUID();
+    UUID viewing = UUID.randomUUID();
+    when(authenticationHelper.getCurrentUser()).thenReturn(userDto);
+    when(permissionStringsHandler.get()).thenReturn(asSet(
+        PermissionStringDto.create(TRANSFERS_RECEIVE, receiving, null),
+        PermissionStringDto.create(TRANSFERS_REQUEST, requesting, null),
+        PermissionStringDto.create(TRANSFERS_SEND, sending, null),
+        PermissionStringDto.create(TRANSFERS_VIEW, viewing, null)));
+
+    proofOfDeliveryService.search(null, null, null, pageable);
+
+    verify(proofOfDeliveryRepository).search(null, null, null, emptySet(), emptySet(),
+        emptySet(), asSet(receiving, requesting, viewing), asSet(sending, viewing), pageable);
+  }
+
+  @Test
+  public void shouldKeepProgramFilterWhenOnlyTransferRightsHaveNoProgram() {
+    UUID viewing = UUID.randomUUID();
+    when(authenticationHelper.getCurrentUser()).thenReturn(userDto);
+    when(permissionStringsHandler.get()).thenReturn(asSet(
+        PermissionStringDto.create(PODS_MANAGE, proofOfDelivery.getReceivingFacilityId(),
+            proofOfDelivery.getProgramId()),
+        PermissionStringDto.create(TRANSFERS_VIEW, viewing, null)));
+
+    proofOfDeliveryService.search(null, null, null, pageable);
+
+    verify(proofOfDeliveryRepository).search(null, null, null,
+        singleton(proofOfDelivery.getReceivingFacilityId()), emptySet(),
+        singleton(proofOfDelivery.getProgramId()), singleton(viewing), singleton(viewing),
+        pageable);
   }
 }

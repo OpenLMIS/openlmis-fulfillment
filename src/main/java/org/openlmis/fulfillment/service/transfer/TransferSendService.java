@@ -45,8 +45,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Sends stock to a transfer partner without a prior request: creates a
  * {@link org.openlmis.fulfillment.domain.OrderType#TRANSFER_PUSH} order and ships it at once
  * through {@link ShipmentService#ship}, which also creates the Proof Of Delivery and submits the
- * issue stock event. Must run in the caller's transaction, so that nothing is saved when the
- * stock event is rejected.
+ * issue stock event. Runs in its own transaction, which commits only after the issue stock
+ * event is accepted; a rejected event rolls everything back.
  */
 @Service
 @RequiredArgsConstructor
