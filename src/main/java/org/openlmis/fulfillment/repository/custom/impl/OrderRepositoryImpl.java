@@ -16,6 +16,7 @@
 package org.openlmis.fulfillment.repository.custom.impl;
 
 import static org.openlmis.fulfillment.domain.Order.ORDER_STATUS;
+import static org.openlmis.fulfillment.domain.Order.ORDER_TYPE;
 import static org.openlmis.fulfillment.domain.Order.PROCESSING_PERIOD_ID;
 import static org.openlmis.fulfillment.domain.Order.PROGRAM_ID;
 import static org.openlmis.fulfillment.domain.Order.REQUESTING_FACILITY_ID;
@@ -37,7 +38,9 @@ import javax.persistence.criteria.Path;
 import javax.persistence.criteria.Predicate;
 import javax.persistence.criteria.Root;
 import org.openlmis.fulfillment.domain.Order;
+import org.openlmis.fulfillment.domain.OrderType;
 import org.openlmis.fulfillment.repository.custom.OrderRepositoryCustom;
+import org.openlmis.fulfillment.repository.custom.PermittedFacilities;
 import org.openlmis.fulfillment.service.OrderSearchParams;
 import org.openlmis.fulfillment.util.Pagination;
 import org.springframework.data.domain.Page;
@@ -48,8 +51,6 @@ import org.springframework.data.domain.Sort;
 
 public class OrderRepositoryImpl implements OrderRepositoryCustom {
 
-  private static final String EXTERNAL_ID = "externalId";
-  
   @PersistenceContext
   private EntityManager entityManager;
 
@@ -65,44 +66,40 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
   @Override
   public Page<Order> searchOrders(OrderSearchParams params, Set<UUID> processingPeriodIds,
       Pageable pageable) {
-    return search(params, processingPeriodIds, pageable, Collections.emptySet(),
-        Collections.emptySet());
+    return search(params, processingPeriodIds, pageable, null);
   }
 
   /**
-   * Method returns all Orders with matched parameters. It will filter out all orders that are not
-   * part of {@code availableSupplyingFacilities} or {@code availableRequestingFacilities}. If both
-   * sets are empty or {@code processingPeriodIds} is empty it will result in empty response.
+   * Method returns all Orders with matched parameters. It will filter out all orders whose
+   * supplying and requesting facilities are not in {@code permittedFacilities}: transfers are
+   * matched against its transfer sets, other orders against its standard sets. If all the sets
+   * are empty it will result in empty response.
    *
    * @param params search params (supplyingFacility, requestingFacility, program, statuses)
    * @param processingPeriodIds set of Processing Period UUIDs
    * @param pageable page parameters
-   * @param availableSupplyingFacilities  a set of supplying facilities user has right for
-   * @param availableRequestingFacilities a set of requesting facilities user has right for
+   * @param permittedFacilities facilities the user has rights for
    * @return Page of Orders with matched parameters.
    */
   @Override
   public Page<Order> searchOrders(OrderSearchParams params, Set<UUID> processingPeriodIds,
-      Pageable pageable, Set<UUID> availableSupplyingFacilities,
-      Set<UUID> availableRequestingFacilities) {
-    if ((isEmpty(availableSupplyingFacilities) && isEmpty(availableRequestingFacilities))) {
+      Pageable pageable, PermittedFacilities permittedFacilities) {
+    if (permittedFacilities.isEmpty()) {
       return Pagination.getPage(Collections.emptyList(), pageable);
     }
-    return search(params, processingPeriodIds,
-        pageable, availableSupplyingFacilities, availableRequestingFacilities);
+    return search(params, processingPeriodIds, pageable, permittedFacilities);
   }
 
   private Page<Order> search(OrderSearchParams params, Set<UUID> processingPeriodIds,
-      Pageable pageable, Set<UUID> availableSupplyingFacilities,
-      Set<UUID> availableRequestingFacilities) {
+      Pageable pageable, PermittedFacilities permittedFacilities) {
     CriteriaBuilder builder = entityManager.getCriteriaBuilder();
 
     CriteriaQuery<Order> query = builder.createQuery(Order.class);
     query = prepareQuery(query, params, processingPeriodIds, pageable, false,
-        availableSupplyingFacilities, availableRequestingFacilities);
+        permittedFacilities);
     CriteriaQuery<Long> countQuery = builder.createQuery(Long.class);
     countQuery = prepareQuery(countQuery, params, processingPeriodIds, pageable, true,
-        availableSupplyingFacilities, availableRequestingFacilities);
+        permittedFacilities);
 
     Pageable page = null != pageable ? pageable : PageRequest.of(0, Integer.MAX_VALUE);
 
@@ -116,34 +113,31 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
   }
 
   /**
-   * Method returns number of all Orders with matched parameters. It will filter out all orders
-   * that are not part of {@code availableSupplyingFacilities} or
-   * {@code availableRequestingFacilities}. If both sets are empty or {@code processingPeriodIds}
-   * is empty it will result in empty response.
+   * Method returns number of all Orders with matched parameters, filtered by
+   * {@code permittedFacilities} as in {@link #searchOrders(OrderSearchParams, Set, Pageable,
+   * PermittedFacilities)}. If all its sets are empty it will result in 0.
    *
    * @param params search params (supplyingFacility, requestingFacility, program, statuses)
    * @param processingPeriodIds set of Processing Period UUIDs
-   * @param availableSupplyingFacilities  a set of supplying facilities user has right for
-   * @param availableRequestingFacilities a set of requesting facilities user has right for
-   * @return Page of Orders with matched parameters.
+   * @param permittedFacilities facilities the user has rights for
+   * @return number of Orders with matched parameters.
    */
   @Override
   public Long countOrders(OrderSearchParams params, Set<UUID> processingPeriodIds,
-      Set<UUID> availableSupplyingFacilities, Set<UUID> availableRequestingFacilities) {
-    if ((isEmpty(availableSupplyingFacilities) && isEmpty(availableRequestingFacilities))) {
+      PermittedFacilities permittedFacilities) {
+    if (permittedFacilities.isEmpty()) {
       return 0L;
     }
-    return count(params, processingPeriodIds, availableSupplyingFacilities,
-        availableRequestingFacilities);
+    return count(params, processingPeriodIds, permittedFacilities);
   }
 
   private Long count(OrderSearchParams params, Set<UUID> processingPeriodIds,
-      Set<UUID> availableSupplyingFacilities, Set<UUID> availableRequestingFacilities) {
+      PermittedFacilities permittedFacilities) {
     CriteriaBuilder builder = entityManager.getCriteriaBuilder();
 
     CriteriaQuery<Long> countQuery = builder.createQuery(Long.class);
     countQuery = prepareQuery(countQuery, params, processingPeriodIds, null, true,
-        availableSupplyingFacilities, availableRequestingFacilities);
+        permittedFacilities);
 
     return entityManager.createQuery(countQuery).getSingleResult();
   }
@@ -172,7 +166,7 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
 
   private <T> CriteriaQuery<T> prepareQuery(CriteriaQuery<T> query, OrderSearchParams params,
       Set<UUID> processingPeriodIds, Pageable pageable, boolean count,
-      Set<UUID> availableSupplyingFacilities, Set<UUID> availableRequestingFacilities) {
+      PermittedFacilities permittedFacilities) {
     CriteriaBuilder builder = entityManager.getCriteriaBuilder();
     Root<Order> root = query.from(Order.class);
 
@@ -187,23 +181,28 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
     predicate =
         isEqual(REQUESTING_FACILITY_ID, params.getRequestingFacilityId(), root, predicate, builder);
 
-    if (!(isEmpty(availableSupplyingFacilities) && isEmpty(availableRequestingFacilities))) {
-      Predicate orPredicate = builder.disjunction();
-      orPredicate = isOneOfOr(SUPPLYING_FACILITY_ID, availableSupplyingFacilities, root,
-          orPredicate, builder);
-      orPredicate = isOneOfOr(REQUESTING_FACILITY_ID, availableRequestingFacilities, root,
-          orPredicate, builder);
-      predicate = builder.and(predicate, orPredicate);
+    if (null != permittedFacilities && !permittedFacilities.isEmpty()) {
+      Predicate isTransfer = root.get(ORDER_TYPE).in(OrderType.TRANSFER_TYPES);
+      Predicate standard = builder.and(builder.not(isTransfer), isPermittedFacility(
+          permittedFacilities.getStandardSupplying(),
+          permittedFacilities.getStandardRequesting(), root, builder));
+      Predicate transfer = builder.and(isTransfer, isPermittedFacility(
+          permittedFacilities.getTransferSupplying(),
+          permittedFacilities.getTransferRequesting(), root, builder));
+      predicate = builder.and(predicate, builder.or(standard, transfer));
     }
 
     predicate = isEqual(PROGRAM_ID, params.getProgramId(), root, predicate, builder);
     predicate = isOneOf(PROCESSING_PERIOD_ID, processingPeriodIds, root, predicate, builder);
     predicate = isOneOf(ORDER_STATUS, params.getStatusAsEnum(), root, predicate, builder);
+    predicate = isOneOf(ORDER_TYPE, params.getTypeAsEnum(), root, predicate, builder);
 
     if (params.getRequisitionless() != null) {
-      predicate = Boolean.TRUE.equals(params.getRequisitionless())
-          ? isNull(EXTERNAL_ID, root, predicate, builder)
-          : isNotNull(EXTERNAL_ID, root, predicate, builder);
+      // transfers have no externalId either, so match on the type rather than on externalId
+      OrderType type = Boolean.TRUE.equals(params.getRequisitionless())
+          ? OrderType.REQUISITION_LESS
+          : OrderType.REQUISITION;
+      predicate = isEqual(ORDER_TYPE, type, root, predicate, builder);
     }
 
     query.where(predicate);
@@ -222,6 +221,13 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
         : predicate;
   }
 
+  private Predicate isPermittedFacility(Set<UUID> supplying, Set<UUID> requesting,
+      Root<Order> root, CriteriaBuilder builder) {
+    Predicate predicate = builder.disjunction();
+    predicate = isOneOfOr(SUPPLYING_FACILITY_ID, supplying, root, predicate, builder);
+    return isOneOfOr(REQUESTING_FACILITY_ID, requesting, root, predicate, builder);
+  }
+
   private Predicate isOneOfOr(String field, Collection collection, Root<Order> root,
                             Predicate predicate, CriteriaBuilder builder) {
     return !isEmpty(collection)
@@ -234,16 +240,6 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
     return value != null
         ? builder.and(predicate, builder.equal(root.get(field), value))
         : predicate;
-  }
-
-  private Predicate isNull(String field, Root<Order> root, Predicate predicate,
-                           CriteriaBuilder builder) {
-    return builder.and(predicate, builder.isNull(root.get(field)));
-  }
-
-  private Predicate isNotNull(String field, Root<Order> root, Predicate predicate,
-                              CriteriaBuilder builder) {
-    return builder.and(predicate, builder.isNotNull(root.get(field)));
   }
 
   private <T> CriteriaQuery<T> addSortProperties(CriteriaQuery<T> query,

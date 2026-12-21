@@ -20,6 +20,7 @@ import static java.util.Arrays.asList;
 import static java.util.Collections.emptyList;
 import static org.javers.common.collections.Sets.asSet;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.mockito.Matchers.any;
 import static org.mockito.Matchers.anyObject;
 import static org.mockito.Matchers.anySet;
@@ -36,6 +37,10 @@ import static org.openlmis.fulfillment.service.PermissionService.PODS_MANAGE;
 import static org.openlmis.fulfillment.service.PermissionService.PODS_VIEW;
 import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_EDIT;
 import static org.openlmis.fulfillment.service.PermissionService.SHIPMENTS_VIEW;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_RECEIVE;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_REQUEST;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_SEND;
+import static org.openlmis.fulfillment.service.PermissionService.TRANSFERS_VIEW;
 
 import com.google.common.collect.Sets;
 import java.math.BigDecimal;
@@ -66,6 +71,7 @@ import org.openlmis.fulfillment.domain.OrderLineItem;
 import org.openlmis.fulfillment.domain.OrderNumberConfiguration;
 import org.openlmis.fulfillment.domain.OrderStatsData;
 import org.openlmis.fulfillment.domain.OrderStatus;
+import org.openlmis.fulfillment.domain.OrderType;
 import org.openlmis.fulfillment.domain.StatusChange;
 import org.openlmis.fulfillment.domain.TransferType;
 import org.openlmis.fulfillment.extension.ExtensionManager;
@@ -75,6 +81,7 @@ import org.openlmis.fulfillment.extension.point.OrderNumberGenerator;
 import org.openlmis.fulfillment.repository.OrderNumberConfigurationRepository;
 import org.openlmis.fulfillment.repository.OrderRepository;
 import org.openlmis.fulfillment.repository.TransferPropertiesRepository;
+import org.openlmis.fulfillment.repository.custom.PermittedFacilities;
 import org.openlmis.fulfillment.service.referencedata.FacilityDto;
 import org.openlmis.fulfillment.service.referencedata.FacilityReferenceDataService;
 import org.openlmis.fulfillment.service.referencedata.OrderableDto;
@@ -248,6 +255,15 @@ public class OrderServiceTest {
         .thenReturn(newHashSet(order.getSupplyingFacilityId()));
     when(handler.getFacilityIds(PODS_MANAGE, PODS_VIEW))
         .thenReturn(newHashSet(order.getRequestingFacilityId()));
+    UUID transferSupplying = UUID.randomUUID();
+    when(handler.getFacilityIds(TRANSFERS_VIEW, TRANSFERS_SEND))
+        .thenReturn(newHashSet(transferSupplying));
+    UUID transferRequesting = UUID.randomUUID();
+    when(handler.getFacilityIds(TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE))
+        .thenReturn(newHashSet(transferRequesting));
+    PermittedFacilities permitted = new PermittedFacilities(
+        newHashSet(order.getSupplyingFacilityId()), newHashSet(order.getRequestingFacilityId()),
+        newHashSet(transferSupplying), newHashSet(transferRequesting));
 
     OrderSearchParams toBeExecutedOrdersParams = new OrderSearchParams();
     Set<String> toBeExecutedOrdersStatuses = newHashSet("FULFILLING", "ORDERED");
@@ -256,19 +272,18 @@ public class OrderServiceTest {
     Set<String> toBeReceivedOrdersStatuses = newHashSet("READY_TO_PACK", "SHIPPED", "IN_ROUTE");
     toBeReceivedOrdersParams.setStatus(toBeReceivedOrdersStatuses);
 
-    when(orderRepository.countOrders(toBeExecutedOrdersParams, null,
-        newHashSet(order.getSupplyingFacilityId()),
-        newHashSet(order.getRequestingFacilityId())))
+    when(orderRepository.countOrders(toBeExecutedOrdersParams, null, permitted))
         .thenReturn(100L);
-    when(orderRepository.countOrders(toBeReceivedOrdersParams, null,
-        newHashSet(order.getSupplyingFacilityId()),
-        newHashSet(order.getRequestingFacilityId())))
+    when(orderRepository.countOrders(toBeReceivedOrdersParams, null, permitted))
         .thenReturn(200L);
 
     NumberOfOrdersData result = orderService.getOrdersData();
 
     assertEquals(Long.valueOf(100L), result.getOrdersToBeExecuted());
     assertEquals(Long.valueOf(200L), result.getOrdersToBeReceived());
+    // every facility lookup is a call to the reference data service
+    verify(handler).getFacilityIds(TRANSFERS_VIEW, TRANSFERS_SEND);
+    verify(handler).getFacilityIds(TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE);
   }
 
   @Test
@@ -281,18 +296,25 @@ public class OrderServiceTest {
         .thenReturn(newHashSet(order.getSupplyingFacilityId()));
     when(handler.getFacilityIds(PODS_MANAGE, PODS_VIEW))
         .thenReturn(newHashSet(order.getRequestingFacilityId()));
+    UUID transferSupplying = UUID.randomUUID();
+    when(handler.getFacilityIds(TRANSFERS_VIEW, TRANSFERS_SEND))
+        .thenReturn(newHashSet(transferSupplying));
+    UUID transferRequesting = UUID.randomUUID();
+    when(handler.getFacilityIds(TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE))
+        .thenReturn(newHashSet(transferRequesting));
 
     when(permissionService.getPermissionStrings(user.getId())).thenReturn(handler);
 
     OrderSearchParams params = new OrderSearchParams(
         order.getSupplyingFacilityId(), order.getRequestingFacilityId(), order.getProgramId(),
         order.getProcessingPeriodId(), Sets.newHashSet(order.getStatus().toString()), null, null,
-        null
+        null, null
     );
     when(orderRepository.searchOrders(
-        params, asSet(order.getProcessingPeriodId()),
-        pageable, newHashSet(order.getSupplyingFacilityId()),
-        newHashSet(order.getRequestingFacilityId())))
+        params, asSet(order.getProcessingPeriodId()), pageable, new PermittedFacilities(
+            newHashSet(order.getSupplyingFacilityId()),
+            newHashSet(order.getRequestingFacilityId()),
+            newHashSet(transferSupplying), newHashSet(transferRequesting))))
         .thenReturn(new PageImpl<>(Collections.singletonList(order), pageable, 1));
 
     when(authenticationHelper.getCurrentUser()).thenReturn(user);
@@ -307,7 +329,7 @@ public class OrderServiceTest {
     assertEquals(receivedOrders.getContent().get(0).getProgramId(), order.getProgramId());
 
     verify(orderRepository, atLeastOnce())
-        .searchOrders(anyObject(), anyObject(), anyObject(), anySet(), anySet());
+        .searchOrders(anyObject(), anyObject(), anyObject(), any(PermittedFacilities.class));
   }
 
   @Test
@@ -318,7 +340,7 @@ public class OrderServiceTest {
     OrderSearchParams params = new OrderSearchParams(
         order.getSupplyingFacilityId(), order.getRequestingFacilityId(), order.getProgramId(),
         order.getProcessingPeriodId(), Sets.newHashSet(order.getStatus().toString()), null, null,
-        null);
+        null, null);
     when(orderRepository.searchOrders(
         params, asSet(order.getProcessingPeriodId()), pageable))
         .thenReturn(new PageImpl<>(Collections.singletonList(order), pageable, 1));
@@ -346,7 +368,7 @@ public class OrderServiceTest {
 
     OrderSearchParams params = new OrderSearchParams(
         order.getSupplyingFacilityId(), order.getRequestingFacilityId(), order.getProgramId(),
-        null, Sets.newHashSet(order.getStatus().toString()), startDate, endDate, null);
+        null, Sets.newHashSet(order.getStatus().toString()), startDate, endDate, null, null);
     when(orderRepository.searchOrders(
         params, asSet(period1.getId(), period2.getId()), pageable))
         .thenReturn(new PageImpl<>(Collections.singletonList(order), pageable, 1));
@@ -371,12 +393,12 @@ public class OrderServiceTest {
     OrderSearchParams params = new OrderSearchParams(
         order.getSupplyingFacilityId(), order.getRequestingFacilityId(), order.getProgramId(),
         order.getProcessingPeriodId(), Sets.newHashSet(order.getStatus().toString()),
-        startDate, endDate, null);
+        startDate, endDate, null, null);
     Page<Order> receivedOrders = orderService.searchOrders(params, pageable);
 
     assertEquals(0, receivedOrders.getContent().size());
     verify(orderRepository, never())
-        .searchOrders(anyObject(), anyObject(), anyObject(), anyObject(), anyObject());
+        .searchOrders(anyObject(), anyObject(), anyObject(), any(PermittedFacilities.class));
   }
 
   @Test
@@ -391,12 +413,12 @@ public class OrderServiceTest {
     OrderSearchParams params = new OrderSearchParams(
         order.getSupplyingFacilityId(), order.getRequestingFacilityId(), order.getProgramId(),
         null, Sets.newHashSet(order.getStatus().toString()),
-        startDate, endDate, null);
+        startDate, endDate, null, null);
     Page<Order> receivedOrders = orderService.searchOrders(params, pageable);
 
     assertEquals(0, receivedOrders.getContent().size());
     verify(orderRepository, never())
-        .searchOrders(anyObject(), anyObject(), anyObject(), anyObject(), anyObject());
+        .searchOrders(anyObject(), anyObject(), anyObject(), any(PermittedFacilities.class));
   }
 
   @Test
@@ -406,7 +428,8 @@ public class OrderServiceTest {
 
     OrderSearchParams params = new OrderSearchParams(
         order.getSupplyingFacilityId(), order.getRequestingFacilityId(), order.getProgramId(),
-        period1.getId(), Sets.newHashSet(order.getStatus().toString()), startDate, endDate, null);
+        period1.getId(), Sets.newHashSet(order.getStatus().toString()), startDate, endDate,
+        null, null);
     when(orderRepository.searchOrders(
         params, asSet(period1.getId()), pageable))
         .thenReturn(new PageImpl<>(Collections.singletonList(order), pageable, 1));
@@ -434,6 +457,53 @@ public class OrderServiceTest {
     validateCreatedOrder(created, order);
     verify(entityManager).persist(orderCaptor.capture());
     assertEquals(OrderStatus.CREATING, orderCaptor.getValue().getStatus());
+  }
+
+  @Test
+  public void shouldCreateRequisitionLessOrderWithRequisitionLessType() {
+    // given
+    order.setId(null);
+    OrderDto dto = OrderDto.newInstance(order, exporter);
+
+    // when
+    orderService.createRequisitionLessOrder(dto, userDto.getId());
+
+    // then
+    verify(entityManager).persist(orderCaptor.capture());
+    assertEquals(OrderType.REQUISITION_LESS, orderCaptor.getValue().getType());
+  }
+
+  @Test
+  public void shouldCreateTransferRequest() {
+    // given
+    order.setId(null);
+    OrderDto dto = OrderDto.newInstance(order, exporter);
+
+    // when
+    Order created = orderService.createTransferRequest(dto, userDto.getId());
+
+    // then
+    validateCreatedOrder(created, order);
+    verify(entityManager).persist(orderCaptor.capture());
+    assertEquals(OrderStatus.CREATING, orderCaptor.getValue().getStatus());
+    assertEquals(OrderType.TRANSFER_REQUEST, orderCaptor.getValue().getType());
+  }
+
+  @Test
+  public void shouldCreateTransferPushAsOrdered() {
+    // given
+    order.setId(null);
+    order.setOrderCode(null);
+
+    // when
+    Order created = orderService.createTransferPush(order);
+
+    // then
+    verify(entityManager).persist(orderCaptor.capture());
+    assertEquals(created, orderCaptor.getValue());
+    assertEquals(OrderStatus.ORDERED, created.getStatus());
+    assertEquals(OrderType.TRANSFER_PUSH, created.getType());
+    assertNotNull(created.getOrderCode());
   }
 
   @Test

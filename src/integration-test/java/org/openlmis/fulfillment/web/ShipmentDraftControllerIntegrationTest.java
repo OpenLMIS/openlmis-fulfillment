@@ -298,6 +298,7 @@ public class ShipmentDraftControllerIntegrationTest extends BaseWebIntegrationTe
   public void shouldUpdateShipmentDraftIfFoundById() {
     ShipmentDraft existingDraft = new ShipmentDraftDataBuilder()
         .withId(draftIdFromUser)
+        .withOrder(new Order(orderId))
         .withNotes("old notes")
         .build();
 
@@ -316,6 +317,30 @@ public class ShipmentDraftControllerIntegrationTest extends BaseWebIntegrationTe
         .extract().as(ShipmentDraftDto.class);
 
     verifyAfterPut(extracted);
+  }
+
+  @Test
+  public void shouldReturnBadRequestIfOrderDiffersFromExistingDraft() {
+    ShipmentDraft existingDraft = new ShipmentDraftDataBuilder()
+        .withId(draftIdFromUser)
+        .withOrder(new Order(UUID.randomUUID()))
+        .build();
+    when(shipmentDraftRepository.findById(draftIdFromUser)).thenReturn(Optional.of(existingDraft));
+    shipmentDraftDto.setId(draftIdFromUser);
+
+    restAssured.given()
+        .pathParam(ID, draftIdFromUser)
+        .header(HttpHeaders.AUTHORIZATION, getTokenHeader())
+        .contentType(APPLICATION_JSON_VALUE)
+        .body(shipmentDraftDto)
+        .when()
+        .put(ID_RESOURCE_URL)
+        .then()
+        .statusCode(400)
+        .body(MESSAGE_KEY, equalTo(MessageKeys.SHIPMENT_DRAFT_ORDER_MISMATCH));
+
+    verify(shipmentDraftRepository, never()).save(any(ShipmentDraft.class));
+    assertThat(RAML_ASSERT_MESSAGE, restAssured.getLastReport(), RamlMatchers.hasNoViolations());
   }
 
   @Test

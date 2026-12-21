@@ -17,6 +17,7 @@ package org.openlmis.fulfillment.repository;
 
 import static com.google.common.collect.Sets.newHashSet;
 import static java.util.Arrays.asList;
+import static java.util.Collections.singleton;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.hasSize;
@@ -44,6 +45,8 @@ import org.openlmis.fulfillment.OrderDataBuilder;
 import org.openlmis.fulfillment.domain.BaseEntity;
 import org.openlmis.fulfillment.domain.Order;
 import org.openlmis.fulfillment.domain.OrderStatus;
+import org.openlmis.fulfillment.domain.OrderType;
+import org.openlmis.fulfillment.repository.custom.PermittedFacilities;
 import org.openlmis.fulfillment.service.OrderSearchParams;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
@@ -93,6 +96,39 @@ public class OrderRepositoryIntegrationTest extends BaseCrudRepositoryIntegratio
         .build();
   }
 
+  private Order generateInstance(OrderType type, UUID supplyingFacilityId,
+      UUID requestingFacilityId) {
+    return new OrderDataBuilder()
+        .withoutId()
+        .withoutLineItems()
+        .withExternalId(null)
+        .withType(type)
+        .withSupplyingFacilityId(supplyingFacilityId)
+        .withRequestingFacilityId(requestingFacilityId)
+        .build();
+  }
+
+  @Test
+  public void shouldDeriveTypeFromExternalIdWhenNotSet() {
+    Order requisitionOrder = orderRepository.save(new OrderDataBuilder()
+        .withoutId().withoutLineItems().withType(null).build());
+    final Order requisitionLessOrder = orderRepository.save(new OrderDataBuilder()
+        .withoutId().withoutLineItems().withType(null).withExternalId(null).build());
+
+    assertThat(requisitionOrder.getType(), is(OrderType.REQUISITION));
+    assertThat(requisitionLessOrder.getType(), is(OrderType.REQUISITION_LESS));
+  }
+
+  @Test
+  public void shouldKeepTypeSetExplicitly() {
+    Order transferRequest = orderRepository.save(new OrderDataBuilder()
+        .withoutId().withoutLineItems().withExternalId(null)
+        .withType(OrderType.TRANSFER_REQUEST).build());
+
+    assertThat(orderRepository.findById(transferRequest.getId()).get().getType(),
+        is(OrderType.TRANSFER_REQUEST));
+  }
+
   @Test
   public void testDeleteWithLine() {
     Order instance = new OrderDataBuilder().withoutId().build();
@@ -123,70 +159,142 @@ public class OrderRepositoryIntegrationTest extends BaseCrudRepositoryIntegratio
         five.getRequestingFacilityId());
     OrderSearchParams params = new OrderSearchParams();
     Page<Order> page = orderRepository
-        .searchOrders(params, null, pageable, null, availableRequestingFacilities);
+        .searchOrders(params, null, pageable, standardRights(null, availableRequestingFacilities));
     assertSearchOrders(page, one, two, three, four, five);
 
-    page = orderRepository.searchOrders(params, null, PageRequest.of(1, 2), null,
-        availableRequestingFacilities);
+    page = orderRepository.searchOrders(params, null, PageRequest.of(1, 2),
+        standardRights(null, availableRequestingFacilities));
     assertSearchOrders(page, three, four);
 
     params.setProgramId(three.getProgramId());
     page = orderRepository.searchOrders(params, null, pageable,
-        null, Collections.singleton(three.getRequestingFacilityId()));
+        standardRights(null, Collections.singleton(three.getRequestingFacilityId())));
     assertSearchOrders(page, three);
 
     params.setProgramId(null);
     page = orderRepository
-        .searchOrders(params, asSet(four.getProcessingPeriodId()), pageable, null,
-            Collections.singleton(four.getRequestingFacilityId()));
+        .searchOrders(params, asSet(four.getProcessingPeriodId()), pageable,
+            standardRights(null, Collections.singleton(four.getRequestingFacilityId())));
     assertSearchOrders(page, four);
 
     page = orderRepository
         .searchOrders(params,
-            asSet(four.getProcessingPeriodId(), five.getProcessingPeriodId()), pageable, null,
-            asSet(four.getRequestingFacilityId(), five.getRequestingFacilityId()));
+            asSet(four.getProcessingPeriodId(), five.getProcessingPeriodId()), pageable,
+                standardRights(null,
+                    asSet(four.getRequestingFacilityId(), five.getRequestingFacilityId())));
     assertSearchOrders(page, four, five);
 
     params.setStatus(newHashSet(five.getStatus().name()));
     page = orderRepository
-        .searchOrders(params, null, pageable, null,
-            Collections.singleton(five.getRequestingFacilityId()));
+        .searchOrders(params, null, pageable,
+            standardRights(null, Collections.singleton(five.getRequestingFacilityId())));
     assertSearchOrders(page, five);
 
     params.setStatus(newHashSet(one.getStatus().name(), four.getStatus().name()));
     page = orderRepository.searchOrders(params, null, pageable,
-        null, newHashSet(one.getRequestingFacilityId(), four.getRequestingFacilityId()));
+        standardRights(null,
+            newHashSet(one.getRequestingFacilityId(), four.getRequestingFacilityId())));
     assertSearchOrders(page, one, four);
 
     params.setStatus(null);
     params.setSupplyingFacilityId(one.getSupplyingFacilityId());
     params.setProgramId(one.getProgramId());
     page = orderRepository.searchOrders(
-        params, null, pageable, null,
-        Collections.singleton(one.getRequestingFacilityId())
-    );
+        params, null, pageable,
+            standardRights(null, Collections.singleton(one.getRequestingFacilityId())));
     assertSearchOrders(page, one);
 
     params.setSupplyingFacilityId(two.getSupplyingFacilityId());
     params.setRequestingFacilityId(two.getRequestingFacilityId());
     params.setProgramId(two.getProgramId());
     page = orderRepository.searchOrders(
-        params, null, pageable, null,
-        Collections.singleton(two.getRequestingFacilityId())
-    );
+        params, null, pageable,
+            standardRights(null, Collections.singleton(two.getRequestingFacilityId())));
     assertSearchOrders(page, two);
 
     params.setSupplyingFacilityId(null);
     page = orderRepository.searchOrders(
-        params, null, pageable, null,
-        Collections.singleton(two.getRequestingFacilityId())
-    );
+        params, null, pageable,
+            standardRights(null, Collections.singleton(two.getRequestingFacilityId())));
     assertSearchOrders(page, two);
 
     params.setRequisitionless(Boolean.TRUE);
     page = orderRepository.searchOrders(
         params, null, pageable);
     assertSearchOrders(page);
+  }
+
+  @Test
+  public void shouldFindOrdersByType() {
+    final Order requisitionOrder = orderRepository.save(generateInstance());
+    final Order requisitionLessOrder = orderRepository.save(new OrderDataBuilder()
+        .withoutId().withoutLineItems().withExternalId(null)
+        .withType(OrderType.REQUISITION_LESS).build());
+    Order transferRequest = orderRepository.save(new OrderDataBuilder()
+        .withoutId().withoutLineItems().withExternalId(null)
+        .withType(OrderType.TRANSFER_REQUEST).build());
+
+    OrderSearchParams params = new OrderSearchParams();
+    params.setType(newHashSet(OrderType.TRANSFER_REQUEST.name()));
+    assertSearchOrders(orderRepository.searchOrders(params, null, pageable), transferRequest);
+
+    params.setType(newHashSet(OrderType.REQUISITION.name(), OrderType.REQUISITION_LESS.name()));
+    assertSearchOrders(orderRepository.searchOrders(params, null, pageable),
+        requisitionOrder, requisitionLessOrder);
+
+    // transfers have no externalId, but they are not requisition-less orders
+    params.setType(null);
+    params.setRequisitionless(true);
+    assertSearchOrders(orderRepository.searchOrders(params, null, pageable),
+        requisitionLessOrder);
+
+    params.setRequisitionless(false);
+    assertSearchOrders(orderRepository.searchOrders(params, null, pageable),
+        requisitionOrder);
+  }
+
+  @Test
+  public void shouldFindTransfersOnlyByTransferRights() {
+    final UUID supplying = UUID.randomUUID();
+    final UUID requesting = UUID.randomUUID();
+    final Order requisitionLess = orderRepository.save(generateInstance(
+        OrderType.REQUISITION_LESS, supplying, requesting));
+    final Order transferRequest = orderRepository.save(generateInstance(
+        OrderType.TRANSFER_REQUEST, supplying, requesting));
+    final Order transferPush = orderRepository.save(generateInstance(
+        OrderType.TRANSFER_PUSH, supplying, requesting));
+    OrderSearchParams params = new OrderSearchParams();
+
+    assertSearchOrders(orderRepository.searchOrders(params, null, pageable,
+        new PermittedFacilities(singleton(supplying), singleton(requesting), null, null)),
+        requisitionLess);
+    assertSearchOrders(orderRepository.searchOrders(params, null, pageable,
+        new PermittedFacilities(null, null, singleton(supplying), null)),
+        transferRequest, transferPush);
+    assertSearchOrders(orderRepository.searchOrders(params, null, pageable,
+        new PermittedFacilities(null, null, null, singleton(requesting))),
+        transferRequest, transferPush);
+
+    Page<Order> both = orderRepository.searchOrders(params, null, pageable,
+        new PermittedFacilities(singleton(supplying), null, null, singleton(requesting)));
+    assertSearchOrders(both, requisitionLess, transferRequest, transferPush);
+    assertEquals(3, both.getTotalElements());
+  }
+
+  @Test
+  public void shouldCountTransfersOnlyByTransferRights() {
+    final UUID supplying = UUID.randomUUID();
+    final UUID requesting = UUID.randomUUID();
+    orderRepository.save(generateInstance(OrderType.REQUISITION, supplying, requesting));
+    orderRepository.save(generateInstance(OrderType.TRANSFER_REQUEST, supplying, requesting));
+    OrderSearchParams params = new OrderSearchParams();
+
+    assertEquals(Long.valueOf(1), orderRepository.countOrders(params, null,
+        new PermittedFacilities(singleton(supplying), null, null, null)));
+    assertEquals(Long.valueOf(1), orderRepository.countOrders(params, null,
+        new PermittedFacilities(null, null, null, singleton(requesting))));
+    assertEquals(Long.valueOf(2), orderRepository.countOrders(params, null,
+        new PermittedFacilities(null, singleton(requesting), singleton(supplying), null)));
   }
 
   @Test
@@ -222,7 +330,7 @@ public class OrderRepositoryIntegrationTest extends BaseCrudRepositoryIntegratio
 
     OrderSearchParams orderSearchParams = new OrderSearchParams();
     Page<Order> list = orderRepository.searchOrders(orderSearchParams, null, pageable,
-        Collections.emptySet(), Collections.emptySet());
+        standardRights(Collections.emptySet(), Collections.emptySet()));
     assertEquals(0, list.getNumberOfElements());
   }
 
@@ -234,12 +342,14 @@ public class OrderRepositoryIntegrationTest extends BaseCrudRepositoryIntegratio
     params.setSupplyingFacilityId(one.getSupplyingFacilityId());
     Page<Order> list = orderRepository
         .searchOrders(params, null, pageable,
-            Collections.singleton(one.getSupplyingFacilityId()), Collections.emptySet());
+            standardRights(Collections.singleton(one.getSupplyingFacilityId()),
+                Collections.emptySet()));
     assertSearchOrders(list, one);
 
     list = orderRepository
         .searchOrders(params, null, pageable,
-            Collections.emptySet(), Collections.singleton(one.getRequestingFacilityId()));
+            standardRights(Collections.emptySet(),
+                Collections.singleton(one.getRequestingFacilityId())));
     assertSearchOrders(list, one);
   }
 
@@ -251,15 +361,16 @@ public class OrderRepositoryIntegrationTest extends BaseCrudRepositoryIntegratio
     params.setSupplyingFacilityId(one.getSupplyingFacilityId());
     Page<Order> list = orderRepository
         .searchOrders(params, null, pageable,
-            Collections.singleton(UUID.randomUUID()), Collections.singleton(UUID.randomUUID()));
+            standardRights(Collections.singleton(UUID.randomUUID()),
+                Collections.singleton(UUID.randomUUID())));
     assertEquals(0, list.getNumberOfElements());
     list = orderRepository
         .searchOrders(params, null, pageable,
-            Collections.emptySet(), Collections.singleton(UUID.randomUUID()));
+            standardRights(Collections.emptySet(), Collections.singleton(UUID.randomUUID())));
     assertEquals(0, list.getNumberOfElements());
     list = orderRepository
         .searchOrders(params, null, pageable,
-            Collections.singleton(UUID.randomUUID()), Collections.emptySet());
+            standardRights(Collections.singleton(UUID.randomUUID()), Collections.emptySet()));
     assertEquals(0, list.getNumberOfElements());
   }
 
@@ -272,12 +383,14 @@ public class OrderRepositoryIntegrationTest extends BaseCrudRepositoryIntegratio
 
     Page<Order> list = orderRepository
         .searchOrders(params, null, pageable,
-            Collections.singleton(one.getSupplyingFacilityId()), Collections.emptySet());
+            standardRights(Collections.singleton(one.getSupplyingFacilityId()),
+                Collections.emptySet()));
     assertSearchOrders(list, one);
 
     list = orderRepository
         .searchOrders(params, null, pageable,
-            Collections.emptySet(), Collections.singleton(one.getRequestingFacilityId()));
+            standardRights(Collections.emptySet(),
+                Collections.singleton(one.getRequestingFacilityId())));
     assertSearchOrders(list, one);
   }
 
@@ -289,15 +402,16 @@ public class OrderRepositoryIntegrationTest extends BaseCrudRepositoryIntegratio
     params.setRequestingFacilityId(one.getRequestingFacilityId());
     Page<Order> list = orderRepository
         .searchOrders(params, null, pageable,
-            Collections.singleton(UUID.randomUUID()), Collections.singleton(UUID.randomUUID()));
+            standardRights(Collections.singleton(UUID.randomUUID()),
+                Collections.singleton(UUID.randomUUID())));
     assertEquals(0, list.getNumberOfElements());
     list = orderRepository
         .searchOrders(params, null, pageable,
-            Collections.emptySet(), Collections.singleton(UUID.randomUUID()));
+            standardRights(Collections.emptySet(), Collections.singleton(UUID.randomUUID())));
     assertEquals(0, list.getNumberOfElements());
     list = orderRepository
         .searchOrders(params, null, pageable,
-            Collections.singleton(UUID.randomUUID()), Collections.emptySet());
+            standardRights(Collections.singleton(UUID.randomUUID()), Collections.emptySet()));
     assertEquals(0, list.getNumberOfElements());
   }
 
@@ -309,13 +423,15 @@ public class OrderRepositoryIntegrationTest extends BaseCrudRepositoryIntegratio
     params.setRequestingFacilityId(one.getRequestingFacilityId());
     params.setSupplyingFacilityId(one.getSupplyingFacilityId());
     Page<Order> list = orderRepository
-        .searchOrders(params, null, pageable, Collections.singleton(one.getSupplyingFacilityId()),
-            Collections.emptySet());
+        .searchOrders(params, null, pageable,
+            standardRights(Collections.singleton(one.getSupplyingFacilityId()),
+                Collections.emptySet()));
     assertSearchOrders(list, one);
 
     list = orderRepository
-        .searchOrders(params, null, pageable, Collections.emptySet(),
-            Collections.singleton(one.getRequestingFacilityId()));
+        .searchOrders(params, null, pageable,
+            standardRights(Collections.emptySet(),
+                Collections.singleton(one.getRequestingFacilityId())));
     assertSearchOrders(list, one);
   }
 
@@ -329,16 +445,18 @@ public class OrderRepositoryIntegrationTest extends BaseCrudRepositoryIntegratio
     params.setSupplyingFacilityId(two.getSupplyingFacilityId());
 
     Page<Order> list = orderRepository
-        .searchOrders(params, null, pageable, newHashSet(one.getSupplyingFacilityId(),
-            two.getSupplyingFacilityId()), Collections.emptySet());
+        .searchOrders(params, null, pageable,
+            standardRights(newHashSet(one.getSupplyingFacilityId(),
+            two.getSupplyingFacilityId()), Collections.emptySet()));
     assertEquals(0, list.getNumberOfElements());
 
     params.setRequestingFacilityId(two.getRequestingFacilityId());
     params.setSupplyingFacilityId(one.getSupplyingFacilityId());
 
     list = orderRepository
-        .searchOrders(params, null, pageable, Collections.emptySet(),
-            newHashSet(one.getRequestingFacilityId(), two.getRequestingFacilityId()));
+        .searchOrders(params, null, pageable,
+            standardRights(Collections.emptySet(),
+                newHashSet(one.getRequestingFacilityId(), two.getRequestingFacilityId())));
     assertEquals(0, list.getNumberOfElements());
   }
 
@@ -367,7 +485,7 @@ public class OrderRepositoryIntegrationTest extends BaseCrudRepositoryIntegratio
     params.setStatus(newHashSet(OrderStatus.ORDERED.name()));
     Page<Order> result = orderRepository.searchOrders(params, null,
         PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "createdDate")),
-        availableSupplyingFacilities, null);
+            standardRights(availableSupplyingFacilities, null));
 
     assertEquals(4, result.getContent().size());
     // They should be returned from the most recent to the least recent
@@ -484,8 +602,13 @@ public class OrderRepositoryIntegrationTest extends BaseCrudRepositoryIntegratio
         five.getRequestingFacilityId());
     OrderSearchParams params = new OrderSearchParams();
     Long result = orderRepository
-        .countOrders(params, null, null, availableRequestingFacilities);
+        .countOrders(params, null, standardRights(null, availableRequestingFacilities));
     assertEquals(result, Long.valueOf(5));
+  }
+
+  private static PermittedFacilities standardRights(Set<UUID> supplying,
+      Set<UUID> requesting) {
+    return new PermittedFacilities(supplying, requesting, null, null);
   }
 
   private Order prepareOrdersForSearchByFacility() {
@@ -511,6 +634,7 @@ public class OrderRepositoryIntegrationTest extends BaseCrudRepositoryIntegratio
   private Order generateRequisitionlessOrder() {
     Order order = generateInstance(OrderStatus.SHIPPED);
     order.setExternalId(null);
+    order.setType(OrderType.REQUISITION_LESS);
     return order;
   }
 

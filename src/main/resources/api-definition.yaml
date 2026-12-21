@@ -25,6 +25,11 @@ schemas:
           "type": "array",
           "items": {"type": "object", "$ref": "schemas/orderDto.json" }
       }
+  - facilityDtoArray: |
+      {
+          "type": "array",
+          "items": {"type": "object", "$ref": "schemas/facilityDto.json" }
+      }
   - orderLineItemDto: !include schemas/orderLineItemDto.json
   - orderLineItemDtoArray: |
       {
@@ -101,6 +106,7 @@ schemas:
       }
   - orderStatsData: !include schemas/orderStatsData.json
   - idsDto: !include schemas/idsDto.json
+  - transferSendDto: !include schemas/transferSendDto.json
 traits:
   - secured:
       queryParameters:
@@ -268,7 +274,9 @@ resourceTypes:
       description: >
         Get all orders. This endpoint requires one of the following rights: ORDERS_EDIT,
         ORDERS_VIEW, SHIPMENT_EDIT, SHIPMENT_VIEW (for supplying facility) POD_MANAGE,
-        POD_VIEW (for requesting facility)
+        POD_VIEW (for requesting facility). For transfer orders: TRANSFERS_VIEW, TRANSFERS_REQUEST,
+        TRANSFERS_RECEIVE (for requesting facility), TRANSFERS_VIEW, TRANSFERS_SEND (for supplying
+        facility).
       queryParameters:
         supplyingFacilityId:
           displayName: supplyingFacility
@@ -321,9 +329,20 @@ resourceTypes:
           repeat: false
         requisitionless:
           displayName: requisitionless
+          description: >
+            true returns requisition-less orders (type REQUISITION_LESS), false returns orders
+            created from requisitions (type REQUISITION). Transfers match neither.
           type: boolean
           required: false
           repeat: false
+        type:
+          displayName: type
+          description: >
+            Order type, may be repeated: REQUISITION, REQUISITION_LESS, TRANSFER_REQUEST,
+            TRANSFER_PUSH. Unknown values return 400.
+          type: string
+          required: false
+          repeat: true
       responses:
         200:
           headers:
@@ -370,7 +389,10 @@ resourceTypes:
               schema: localizedMessage
     delete:
       is: [ secured ]
-      description: Removes many orders by id. This endpoint requires ORDERS_DELETE right.
+      description: >
+        Removes many orders by id. This endpoint requires ORDER_CREATE or ORDERS_DELETE right
+        (for receiving facility) for each order. A transfer order requires TRANSFERS_REQUEST
+        (for requesting facility) instead.
       body:
         application/json:
           schema: idsDto
@@ -433,7 +455,9 @@ resourceTypes:
         description: >
           Get chosen order. This endpoint requires one of the following rights: ORDERS_EDIT,
           ORDERS_VIEW, SHIPMENT_EDIT, SHIPMENT_VIEW (for supplying facility) POD_MANAGE,
-          POD_VIEW (for requesting facility)
+          POD_VIEW (for requesting facility). For transfer orders: TRANSFERS_VIEW,
+          TRANSFERS_REQUEST, TRANSFERS_RECEIVE (for requesting facility), TRANSFERS_VIEW,
+          TRANSFERS_SEND (for supplying facility).
         responses:
           200:
             headers:
@@ -456,7 +480,8 @@ resourceTypes:
       put:
         is: [ secured ]
         description: >
-          Update order. This endpoint requires ORDER_CREATE right.
+          Update a requisition-less order in CREATING status. This endpoint requires ORDER_CREATE
+          right. Returns 400 for an order that is not REQUISITION_LESS.
         body:
           application/json:
             schema: orderDto
@@ -467,6 +492,12 @@ resourceTypes:
             body:
               application/json:
                 schema: orderDto
+          400:
+            headers:
+              Keep-Alive:
+            body:
+              application/json:
+                schema: localizedMessage
           403:
             headers:
               Keep-Alive:
@@ -484,6 +515,7 @@ resourceTypes:
           is: [ secured ]
           description: >
             Send requisition-less order. This endpoint requires ORDER_CREATE right.
+            Returns 400 for an order that is not REQUISITION_LESS.
           body:
             application/json:
               schema: orderDto
@@ -491,6 +523,12 @@ resourceTypes:
             200:
               headers:
                 Keep-Alive:
+            400:
+              headers:
+                Keep-Alive:
+              body:
+                application/json:
+                  schema: localizedMessage
             403:
               headers:
                 Keep-Alive:
@@ -509,7 +547,9 @@ resourceTypes:
           description: >
             Export Order to csv. This endpoint requires one of the following rights:
             ORDERS_EDIT, ORDERS_VIEW, SHIPMENT_EDIT, SHIPMENT_VIEW (for supplying
-            facility) POD_MANAGE, POD_VIEW (for requesting facility)
+            facility) POD_MANAGE, POD_VIEW (for requesting facility). For transfer orders:
+            TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE (for requesting facility),
+            TRANSFERS_VIEW, TRANSFERS_SEND (for supplying facility).
           queryParameters:
             type:
               displayName: type
@@ -567,7 +607,10 @@ resourceTypes:
       /cancel:
         put:
           is: [ secured ]
-          description: Cancel an order that cannot be fulfilled and remove its shipment draft.
+          description: >
+            Cancel an order that cannot be fulfilled and remove its shipment draft. This endpoint
+            requires ORDERS_EDIT right (for supplying facility). A transfer order requires
+            TRANSFERS_SEND (for supplying facility) instead.
           responses:
             200:
               headers:
@@ -606,7 +649,8 @@ resourceTypes:
           Print all order line items from an order to a csv or pdf file. This endpoint
           requires one of the following rights: ORDERS_EDIT, ORDERS_VIEW, SHIPMENT_EDIT,
           SHIPMENT_VIEW (for supplying facility) POD_MANAGE, POD_VIEW (for requesting
-          facility)
+          facility). For transfer orders: TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE (for
+          requesting facility), TRANSFERS_VIEW, TRANSFERS_SEND (for supplying facility).
         queryParameters:
           format:
             displayName: format
@@ -684,7 +728,9 @@ resourceTypes:
         description: >
           Get information about number of orders. This endpoint requires one of the following rights: ORDERS_EDIT,
           ORDERS_VIEW, SHIPMENT_EDIT, SHIPMENT_VIEW (for supplying facility) POD_MANAGE,
-          POD_VIEW (for requesting facility)
+          POD_VIEW (for requesting facility). For transfer orders: TRANSFERS_VIEW,
+          TRANSFERS_REQUEST, TRANSFERS_RECEIVE (for requesting facility), TRANSFERS_VIEW,
+          TRANSFERS_SEND (for supplying facility).
         responses:
           200:
             headers:
@@ -716,6 +762,198 @@ resourceTypes:
               application/json:
                 schema: localizedMessage
           404:
+            body:
+              application/json:
+                schema: localizedMessage
+  /transfers:
+    /partners:
+      get:
+        is: [ secured ]
+        description: >
+          Returns the facilities the given facility may transfer stock with for the program.
+          A facility S may send to a facility R only when R is a valid destination of S and S
+          is a valid source of R (stock management valid sources/destinations, including their
+          geographic level affinity). Only facilities are returned, never organizations.
+          Requires TRANSFERS_REQUEST (direction REQUEST) or TRANSFERS_SEND (direction SEND) on the
+          given facility.
+        queryParameters:
+          facilityId:
+            displayName: facilityId
+            type: string
+            required: true
+            repeat: false
+          programId:
+            displayName: programId
+            type: string
+            required: true
+            repeat: false
+          direction:
+            displayName: direction
+            description: >
+              SEND returns facilities the given facility may send to; REQUEST returns
+              facilities it may request from.
+            type: string
+            enum: [ SEND, REQUEST ]
+            required: true
+            repeat: false
+        responses:
+          200:
+            headers:
+              Keep-Alive:
+            body:
+              application/json:
+                schema: facilityDtoArray
+          400:
+            headers:
+              Keep-Alive:
+            body:
+              application/json:
+                schema: localizedMessage
+          403:
+            headers:
+              Keep-Alive:
+            body:
+              application/json:
+                schema: localizedMessage
+    /requests:
+      post:
+        is: [ secured ]
+        description: >
+          Creates a transfer request in CREATING status: the requesting facility orders stock
+          from a transfer partner (supplying facility). The facility and the receiving facility
+          are set to the requesting facility and the creator to the current user; values sent
+          for them are ignored. Line items are optional and are usually added later with PUT. Requires TRANSFERS_REQUEST on the requesting facility. Returns 400
+          when the facilities are not transfer partners for the program.
+        body:
+          application/json:
+            schema: orderDto
+        responses:
+          201:
+            headers:
+              Keep-Alive:
+            body:
+              application/json:
+                schema: orderDto
+          400:
+            headers:
+              Keep-Alive:
+            body:
+              application/json:
+                schema: localizedMessage
+          403:
+            headers:
+              Keep-Alive:
+            body:
+              application/json:
+                schema: localizedMessage
+      /{id}:
+        uriParameters:
+          id:
+            displayName: id
+            type: string
+            required: true
+            repeat: false
+        put:
+          is: [ secured ]
+          description: >
+            Updates the line items of a transfer request in CREATING status. Requires
+            TRANSFERS_REQUEST on the requesting facility. Returns 400 when the order is not a transfer
+            request or the facilities are no longer transfer partners for the program.
+          body:
+            application/json:
+              schema: orderDto
+          responses:
+            200:
+              headers:
+                Keep-Alive:
+              body:
+                application/json:
+                  schema: orderDto
+            400:
+              headers:
+                Keep-Alive:
+              body:
+                application/json:
+                  schema: localizedMessage
+            403:
+              headers:
+                Keep-Alive:
+              body:
+                application/json:
+                  schema: localizedMessage
+            404:
+              headers:
+                Keep-Alive:
+              body:
+                application/json:
+                  schema: localizedMessage
+        /send:
+          put:
+            is: [ secured ]
+            description: >
+              Saves and sends a transfer request in CREATING status. Ordered quantities are
+              converted to packs and the order becomes ORDERED. Requires TRANSFERS_REQUEST on the
+              requesting facility. Returns 400 when the order is not a transfer request, the
+              facilities are no longer transfer partners for the program, or no line item has a
+              quantity greater than zero.
+            body:
+              application/json:
+                schema: orderDto
+            responses:
+              200:
+                headers:
+                  Keep-Alive:
+              400:
+                headers:
+                  Keep-Alive:
+                body:
+                  application/json:
+                    schema: localizedMessage
+              403:
+                headers:
+                  Keep-Alive:
+                body:
+                  application/json:
+                    schema: localizedMessage
+              404:
+                headers:
+                  Keep-Alive:
+                body:
+                  application/json:
+                    schema: localizedMessage
+    /send:
+      post:
+        is: [ secured ]
+        description: >
+          Sends stock to a transfer partner without a prior request. In one transaction it
+          creates a TRANSFER_PUSH order, ships it (shipment and issue stock event) and creates
+          its proof of delivery; when stock management rejects the stock event (for example
+          because there is not enough stock) nothing is saved. Quantities are in packs.
+          Requires TRANSFERS_SEND on the supplying facility; a service token must pass
+          shippedBy. Returns 400 when the facilities are not transfer partners for the program,
+          a field is missing, there are no line items, any line's quantity is missing, not
+          greater than zero or too large, an orderable is not found, or the same orderable and
+          lot are listed twice. Quantities rejected on the proof of delivery are not returned to
+          the supplying facility.
+        body:
+          application/json:
+            schema: transferSendDto
+        responses:
+          201:
+            headers:
+              Keep-Alive:
+            body:
+              application/json:
+                schema: orderDto
+          400:
+            headers:
+              Keep-Alive:
+            body:
+              application/json:
+                schema: localizedMessage
+          403:
+            headers:
+              Keep-Alive:
             body:
               application/json:
                 schema: localizedMessage
@@ -769,7 +1007,8 @@ resourceTypes:
       description: >
         Get proofs of delivery page. This endpoint requires one of the following rights:
         PODS_MANAGE, PODS_VIEW (for requesting facility), SHIPMENTS_EDIT (for supplying
-        facility)
+        facility). For transfer orders: TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE (for
+        receiving facility), TRANSFERS_VIEW, TRANSFERS_SEND (for supplying facility).
       queryParameters:
         orderId:
           displayName: orderId
@@ -783,6 +1022,14 @@ resourceTypes:
           type: string
           required: false
           repeat: false
+        type:
+          displayName: type
+          description: >
+            Type of the POD's order, may be repeated: REQUISITION, REQUISITION_LESS,
+            TRANSFER_REQUEST, TRANSFER_PUSH. Unknown values return 400.
+          type: string
+          required: false
+          repeat: true
       responses:
         200:
           headers:
@@ -811,7 +1058,8 @@ resourceTypes:
         description: >
           Get chosen proofOfDelivery. This endpoint requires one of the following rights:
           PODS_MANAGE, PODS_VIEW (for requesting facility), SHIPMENTS_EDIT (for supplying
-          facility)
+          facility). For transfer orders: TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE (for
+          receiving facility), TRANSFERS_VIEW, TRANSFERS_SEND (for supplying facility).
         responses:
           200:
             headers:
@@ -833,7 +1081,9 @@ resourceTypes:
                 schema: localizedMessage
       put:
         is: [ secured ]
-        description: Update existing proofOfDelivery. This endpoint requires PODS_MANAGE right.
+        description: >
+          Update existing proofOfDelivery. This endpoint requires PODS_MANAGE right. A transfer
+          order requires TRANSFERS_RECEIVE (for receiving facility) instead.
         body:
           application/json:
             schema: proofOfDeliveryDto
@@ -872,7 +1122,9 @@ resourceTypes:
         description: >
           Print proof of delivery to a pdf file. This endpoint requires one of the
           following rights: PODS_MANAGE, PODS_VIEW (for requesting facility),
-          SHIPMENTS_EDIT (for supplying facility)
+          SHIPMENTS_EDIT (for supplying facility). For transfer orders: TRANSFERS_VIEW,
+          TRANSFERS_REQUEST, TRANSFERS_RECEIVE (for receiving facility), TRANSFERS_VIEW,
+          TRANSFERS_SEND (for supplying facility).
         responses:
           200:
             body:
@@ -1194,7 +1446,7 @@ resourceTypes:
   /shipmentDrafts:
     post:
       is: [ secured ]
-      description: Create a shipment draft. Only one draft can exist in the system for a given order. This endpoint requires SHIPMENT_EDIT right.
+      description: Create a shipment draft. Only one draft can exist in the system for a given order. This endpoint requires SHIPMENT_EDIT right. A transfer order requires TRANSFERS_SEND (for supplying facility) instead.
       body:
         application/json:
           schema: shipmentDraft
@@ -1222,7 +1474,7 @@ resourceTypes:
               schema: localizedMessage
     get:
       is: [ secured, paginated ]
-      description: Get shipment drafts. This endpoint requires SHIPMENT_VIEW or SHIPMENT_EDIT rights.
+      description: Get shipment drafts. This endpoint requires SHIPMENT_VIEW or SHIPMENT_EDIT rights. A transfer order requires TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE (for requesting facility), TRANSFERS_VIEW or TRANSFERS_SEND (for supplying facility) instead.
       queryParameters:
         orderId:
           displayName: orderId
@@ -1259,7 +1511,7 @@ resourceTypes:
           repeat: false
       put:
         is: [ secured ]
-        description: Create or update shipment draft. This endpoint requires SHIPMENT_EDIT right.
+        description: Create or update shipment draft. This endpoint requires SHIPMENT_EDIT right. A transfer order requires TRANSFERS_SEND (for supplying facility) instead. Returns 400 when the draft exists for another order.
         body:
           application/json:
             schema: shipmentDraft
@@ -1288,7 +1540,7 @@ resourceTypes:
                 schema: localizedMessage
       get:
         is: [ secured, expandable ]
-        description: Get chosen shipment draft. This endpoint requires SHIPMENT_VIEW or SHIPMENT_EDIT rights.
+        description: Get chosen shipment draft. This endpoint requires SHIPMENT_VIEW or SHIPMENT_EDIT rights. A transfer order requires TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE (for requesting facility), TRANSFERS_VIEW or TRANSFERS_SEND (for supplying facility) instead.
         responses:
           200:
             headers:
@@ -1313,7 +1565,7 @@ resourceTypes:
                 schema: localizedMessage
       delete:
         is: [ secured ]
-        description: Delete chosen shipment draft. This endpoint requires SHIPMENT_EDIT right.
+        description: Delete chosen shipment draft. This endpoint requires SHIPMENT_EDIT right. A transfer order requires TRANSFERS_SEND (for supplying facility) instead.
         responses:
           204:
             headers:
@@ -1337,7 +1589,7 @@ resourceTypes:
   /shipments:
     post:
       is: [ secured ]
-      description: Create a shipment. This endpoint requires SHIPMENT_EDIT right.
+      description: Create a shipment. This endpoint requires SHIPMENT_EDIT right. A transfer order requires TRANSFERS_SEND (for supplying facility) instead.
       body:
         application/json:
           schema: shipment
@@ -1365,7 +1617,7 @@ resourceTypes:
               schema: localizedMessage
     get:
       is: [ secured, paginated ]
-      description: Get shipments page. This endpoint requires SHIPMENT_VIEW or SHIPMENT_EDIT rights.
+      description: Get shipments page. This endpoint requires SHIPMENT_VIEW or SHIPMENT_EDIT rights. A transfer order requires TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE (for requesting facility), TRANSFERS_VIEW or TRANSFERS_SEND (for supplying facility) instead.
       queryParameters:
         orderId:
           displayName: orderId
@@ -1402,7 +1654,7 @@ resourceTypes:
           repeat: false
       get:
         is: [ secured, expandable ]
-        description: Get chosen shipment. This endpoint requires SHIPMENT_VIEW or SHIPMENT_EDIT rights.
+        description: Get chosen shipment. This endpoint requires SHIPMENT_VIEW or SHIPMENT_EDIT rights. A transfer order requires TRANSFERS_VIEW, TRANSFERS_REQUEST, TRANSFERS_RECEIVE (for requesting facility), TRANSFERS_VIEW or TRANSFERS_SEND (for supplying facility) instead.
         responses:
           200:
             headers:

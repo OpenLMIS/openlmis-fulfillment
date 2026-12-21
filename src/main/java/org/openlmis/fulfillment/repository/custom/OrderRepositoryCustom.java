@@ -26,8 +26,7 @@ import org.springframework.data.domain.Pageable;
 public interface OrderRepositoryCustom {
 
   Page<Order> searchOrders(OrderSearchParams params, Set<UUID> processingPeriodIds,
-      Pageable pageable, Set<UUID> availableSupplyingFacilities,
-      Set<UUID> availableRequestingFacilities);
+      Pageable pageable, PermittedFacilities permittedFacilities);
 
   Page<Order> searchOrders(OrderSearchParams params, Set<UUID> processingPeriodIds,
       Pageable pageable);
@@ -35,5 +34,5 @@ public interface OrderRepositoryCustom {
   List<UUID> getRequestingFacilities(List<UUID> supplyingFacilityIds);
 
   Long countOrders(OrderSearchParams params, Set<UUID> processingPeriodIds,
-      Set<UUID> availableSupplyingFacilities, Set<UUID> availableRequestingFacilities);
+      PermittedFacilities permittedFacilities);
 }
